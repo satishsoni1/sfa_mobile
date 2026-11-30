@@ -92,6 +92,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   List<Map<String, dynamic>> _dcrRequests = [];
   bool _isFetchingDcrSheet = false;
   bool _toShowSobixo = false;
+  bool _toShowDcrApproval = false;
 
   Timer? _timer;
   String _elapsedTime = "00:00";
@@ -494,9 +495,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
           enriched['to_show_sobixo'];
       final bool toShowSobixo = _flagEnabled(sobixoFlag);
 
+      // 5. Extract to_show_dcr_approval visibility flag
+      final dynamic dcrAccessObj = data is Map ? data['dcr_access'] : null;
+      final dynamic dcrApprovalFlag =
+          (data is Map ? data['to_show_dcr_approval'] : null) ??
+              (dcrAccessObj is Map ? dcrAccessObj['to_show_dcr_approval'] : null) ??
+              enriched['to_show_dcr_approval'];
+      final bool toShowDcrApproval = _flagEnabled(dcrApprovalFlag);
+
       setState(() {
         _dcrRequests = requests;
         _toShowSobixo = toShowSobixo;
+        _toShowDcrApproval = toShowDcrApproval;
       });
     } catch (_) {
     }
@@ -1712,12 +1722,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
           //   Colors.green,
           //   () => _navigateTo(const ManagerJointWorkScreen()),
           // ),
-          _MenuAction(
-            Icons.handshake_outlined,
-            "DCR Approvals \n(Tab + Web)",
-            Colors.blue,
-            _openTabJointWork,
-          ),
+          if (_toShowDcrApproval)
+            _MenuAction(
+              Icons.handshake_outlined,
+              "DCR Approvals \n(Tab + Web)",
+              Colors.blue,
+              _openTabJointWork,
+            ),
           _MenuAction(
             Icons.checklist,
             "Action Center",

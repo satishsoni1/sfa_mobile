@@ -116,6 +116,7 @@ class _RouteTourPlanScreenState extends State<RouteTourPlanScreen> {
           monthStatus: _monthStatus, 
           userId: _selectedSubordinate?['id'],
           isCampaignTpEligible: _isCampaignTpEligible,
+          subordinates: _subordinates,
         ),
       ),
     );
@@ -763,6 +764,11 @@ class _RouteTourPlanScreenState extends State<RouteTourPlanScreen> {
         (plan['campaigns'] is List && (plan['campaigns'] as List).isNotEmpty) ||
         plan['campaign_id'] != null);
     bool isDayUnlocked = plan['is_day_unlocked'] == true;
+    final List<String> workedWithNames = extractWorkedWithTerritoryNames(
+      plan,
+      _subordinates,
+      selfLabel: "My Territory (Self)",
+    );
 
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -846,7 +852,7 @@ class _RouteTourPlanScreenState extends State<RouteTourPlanScreen> {
                               ),
                               child: Text(
                                 docNames.isNotEmpty
-                                    ? "${docNames.length} ${docNames.length == 1 ? 'Doctor' : 'Doctors'}"
+                                    ? "${docNames.length} ${docNames.length == 1 ? 'Call' : 'Calls'}"
                                     : "Campaign Day",
                                 style: const TextStyle(
                                   color: Colors.white,
@@ -970,6 +976,66 @@ class _RouteTourPlanScreenState extends State<RouteTourPlanScreen> {
             ),
           )
         else ...[
+          if (workedWithNames.isNotEmpty) ...[
+            Container(
+              margin: const EdgeInsets.only(bottom: 14),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.blue.shade50,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.blue.shade200),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.handshake, size: 17, color: _primaryColor),
+                      const SizedBox(width: 6),
+                      Text(
+                        "Working With / Territories",
+                        style: GoogleFonts.poppins(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: _primaryColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: workedWithNames.map((name) {
+                      return Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: Colors.blue.shade200),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.person_outline, size: 13, color: _primaryColor),
+                            const SizedBox(width: 4),
+                            Text(
+                              name,
+                              style: GoogleFonts.poppins(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: _primaryColor,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ),
+            ),
+          ],
           Text(
             "Planned Areas",
             style: GoogleFonts.poppins(

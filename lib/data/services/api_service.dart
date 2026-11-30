@@ -13,12 +13,62 @@ import '../models/user_model.dart';
 import '../models/campaign_models.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+class TourPlanReasonItem {
+  final int id;
+  final String reasonType;
+  final String reasonText;
+  final bool isOther;
+  final int sortOrder;
+
+  TourPlanReasonItem({
+    required this.id,
+    required this.reasonType,
+    required this.reasonText,
+    required this.isOther,
+    required this.sortOrder,
+  });
+
+  factory TourPlanReasonItem.fromJson(Map<String, dynamic> json) {
+    final text = (json['reason_text'] ??
+            json['reason'] ??
+            json['name'] ??
+            json['title'] ??
+            json['text'] ??
+            '')
+        .toString()
+        .trim();
+    return TourPlanReasonItem(
+      id: int.tryParse(json['id']?.toString() ?? '0') ?? 0,
+      reasonType: json['reason_type']?.toString() ?? '',
+      reasonText: text,
+      isOther: json['is_other'] == true ||
+          json['is_other'] == 1 ||
+          text.toLowerCase() == 'other',
+      sortOrder: int.tryParse(json['sort_order']?.toString() ?? '0') ?? 0,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TourPlanReasonItem &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          reasonType == other.reasonType &&
+          reasonText == other.reasonText;
+
+  @override
+  int get hashCode => Object.hash(id, reasonType, reasonText);
+}
+
 class ApiService {
   // Android Emulator uses 10.0.2.2. For Real Device use your PC IP (e.g., 192.168.1.5)
   static const String baseUrl = 'https://zorvia.globalspace.in/api';
 
   static List<CampaignFieldDefinition>? _cachedCampaignFields;
   static final Map<String, Map<String, dynamic>> _cachedMonthlyPlans = {};
+  static final Map<String, List<String>> _cachedTourPlanReasons = {};
+  static final Map<String, List<TourPlanReasonItem>> _cachedReasonItems = {};
 
   String _errorMessageFromBody(String body) {
     try {
@@ -3552,6 +3602,74 @@ Future<void> submitFullMonth(int month, int year) async {
       };
     }
   }
+
+  Future<List<TourPlanReasonItem>> fetchTourPlanReasonItems({
+    required String type,
+    bool forceRefresh = false,
+  }) async {
+    if (!forceRefresh &&
+        _cachedReasonItems.containsKey(type) &&
+        _cachedReasonItems[type]!.isNotEmpty) {
+      return _cachedReasonItems[type]!;
+    }
+    try {
+      final url = Uri.parse('$baseUrl/tour-plan/reasons?type=$type');
+      final response = await http.get(
+        url,
+        headers: await _getHeaders(),
+      );
+
+      if (response.statusCode == 200) {
+        final decoded = json.decode(response.body);
+        final dynamic rawList = (decoded is Map)
+            ? (decoded['data'] ??
+                decoded['reasons'] ??
+                decoded['result'] ??
+                decoded['list'] ??
+                [])
+            : (decoded is List ? decoded : []);
+
+        if (rawList is List) {
+          final List<TourPlanReasonItem> items = [];
+          for (final item in rawList) {
+            if (item is Map) {
+              items.add(TourPlanReasonItem.fromJson(Map<String, dynamic>.from(item)));
+            } else if (item != null) {
+              final s = item.toString().trim();
+              if (s.isNotEmpty) {
+                items.add(TourPlanReasonItem(
+                  id: 0,
+                  reasonType: type,
+                  reasonText: s,
+                  isOther: s.toLowerCase() == 'other',
+                  sortOrder: 0,
+                ));
+              }
+            }
+          }
+          if (items.isNotEmpty) {
+            _cachedReasonItems[type] = items;
+            _cachedTourPlanReasons[type] = items.map((e) => e.reasonText).toList();
+          }
+          return items;
+        }
+      } else {
+        debugPrint("fetchTourPlanReasonItems($type) failed with status: ${response.statusCode}");
+      }
+    } catch (e) {
+      debugPrint("Error fetching tour plan reason items ($type): $e");
+    }
+    return _cachedReasonItems[type] ?? [];
+  }
+
+  Future<List<String>> getTourPlanReasons({
+    required String type,
+    bool forceRefresh = false,
+  }) async {
+    final items = await fetchTourPlanReasonItems(type: type, forceRefresh: forceRefresh);
+    return items.map((e) => e.reasonText).where((s) => s.isNotEmpty).toList();
+  }
+
   Future<List<Map<String, dynamic>>> fetchUserAreas({int? userId}) async {
     try {
       String url = '$baseUrl/areas';

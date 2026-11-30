@@ -3,12 +3,81 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import '../../data/services/api_service.dart';
 
+List<String> extractWorkedWithTerritoryNames(
+  dynamic plan,
+  List<dynamic> subordinates, {
+  String selfLabel = "Self",
+}) {
+  if (plan is! Map) return [];
+  final names = <String>[];
+  void addName(String? n) {
+    final trimmed = n?.trim() ?? '';
+    if (trimmed.isNotEmpty && !names.contains(trimmed)) {
+      names.add(trimmed);
+    }
+  }
+
+  if (plan['include_self'] == true) {
+    addName(selfLabel);
+  }
+
+  if (plan['worked_with_users'] is List) {
+    for (final u in (plan['worked_with_users'] as List)) {
+      if (u is Map) {
+        addName((u['name'] ?? u['full_name'])?.toString());
+      } else if (u != null) {
+        addName(u.toString());
+      }
+    }
+  } else if (plan['worked_with_names'] is List) {
+    for (final n in (plan['worked_with_names'] as List)) {
+      addName(n?.toString());
+    }
+  } else if (plan['worked_with'] is List) {
+    for (final w in (plan['worked_with'] as List)) {
+      if (w is Map) {
+        addName((w['name'] ?? w['full_name'])?.toString());
+      } else if (w != null) {
+        addName(w.toString());
+      }
+    }
+  } else if (plan['worked_with'] != null &&
+      plan['worked_with'].toString().trim().isNotEmpty) {
+    addName(plan['worked_with'].toString());
+  }
+
+  if (names.where((n) => n != selfLabel).isEmpty) {
+    final List<int> ids = [];
+    if (plan['worked_with_ids'] is List) {
+      for (final rawId in (plan['worked_with_ids'] as List)) {
+        final id = int.tryParse(rawId?.toString() ?? '');
+        if (id != null && id > 0) ids.add(id);
+      }
+    } else if (plan['worked_with_id'] != null) {
+      final id = int.tryParse(plan['worked_with_id'].toString());
+      if (id != null && id > 0) ids.add(id);
+    }
+    for (final id in ids) {
+      final match = subordinates.firstWhere(
+        (s) => s is Map && int.tryParse(s['id']?.toString() ?? '') == id,
+        orElse: () => null,
+      );
+      if (match is Map) {
+        addName((match['name'] ?? match['full_name'])?.toString());
+      }
+    }
+  }
+
+  return names;
+}
+
 class TourPlanReviewScreen extends StatefulWidget {
   final DateTime currentMonth;
   final Map<String, dynamic> monthlyPlans;
   final String monthStatus;
   final int? userId; // If null = Employee View. If provided = Manager View
   final bool isCampaignTpEligible;
+  final List<dynamic> subordinates;
 
   const TourPlanReviewScreen({
     required this.currentMonth,
@@ -16,6 +85,7 @@ class TourPlanReviewScreen extends StatefulWidget {
     required this.monthStatus,
     this.userId,
     this.isCampaignTpEligible = true,
+    this.subordinates = const [],
     super.key,
   });
 
@@ -118,6 +188,38 @@ class _TourPlanReviewScreenState extends State<TourPlanReviewScreen> {
     final TextEditingController reasonCtrl = TextEditingController();
     bool showReasonInput = wasOverrideAttempt;
     String? reasonError;
+    List<String>? incompleteReasons;
+    bool isLoadingIncompleteReasons = false;
+    String? selectedReason;
+    StateSetter? dialogSetState;
+    bool dialogOpen = true;
+
+    void fetchIncompleteReasons([StateSetter? setDialogState]) async {
+      if (isLoadingIncompleteReasons || incompleteReasons != null) return;
+      isLoadingIncompleteReasons = true;
+      if (dialogOpen) {
+        (dialogSetState ?? setDialogState)?.call(() {});
+      }
+      final list = await _api.getTourPlanReasons(type: 'incomplete_monthly_calls');
+      if (!dialogOpen || !mounted) return;
+      final updateState = dialogSetState ?? setDialogState;
+      void apply() {
+        incompleteReasons = list;
+        isLoadingIncompleteReasons = false;
+        if (list.isEmpty) {
+          selectedReason = 'Other';
+        }
+      }
+      if (updateState != null) {
+        updateState(apply);
+      } else {
+        apply();
+      }
+    }
+
+    if (showReasonInput) {
+      fetchIncompleteReasons();
+    }
 
     final String? overrideReason = await showDialog<String>(
       context: context,
@@ -125,6 +227,7 @@ class _TourPlanReviewScreenState extends State<TourPlanReviewScreen> {
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setDialogState) {
+            dialogSetState = setDialogState;
             return Dialog(
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
               insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
@@ -300,44 +403,150 @@ class _TourPlanReviewScreenState extends State<TourPlanReviewScreen> {
                                         color: const Color(0xFF1E293B),
                                       ),
                                     ),
-                                    const SizedBox(height: 6),
-                                    TextField(
-                                      controller: reasonCtrl,
-                                      maxLines: 3,
-                                      minLines: 2,
-                                      autofocus: true,
-                                      onChanged: (_) {
-                                        if (reasonError != null) {
-                                          setDialogState(() => reasonError = null);
-                                        }
-                                      },
-                                      style: GoogleFonts.poppins(fontSize: 13),
-                                      decoration: InputDecoration(
-                                        hintText: "Enter a valid reason (min. 5 characters)...",
-                                        hintStyle: GoogleFonts.poppins(
-                                          fontSize: 12,
-                                          color: Colors.grey.shade500,
-                                        ),
-                                        errorText: reasonError,
-                                        filled: true,
-                                        fillColor: Colors.white,
-                                        contentPadding: const EdgeInsets.symmetric(
-                                          horizontal: 12,
-                                          vertical: 10,
-                                        ),
-                                        border: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(8),
-                                          borderSide: BorderSide(color: Colors.grey.shade300),
-                                        ),
-                                        focusedBorder: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(8),
-                                          borderSide: const BorderSide(
-                                            color: Color(0xFF4A148C),
-                                            width: 1.5,
-                                          ),
+                                    const SizedBox(height: 8),
+                                    if (isLoadingIncompleteReasons) ...[
+                                      Padding(
+                                        padding: const EdgeInsets.symmetric(vertical: 8),
+                                        child: Row(
+                                          children: [
+                                            const SizedBox(
+                                              width: 16,
+                                              height: 16,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                                color: Color(0xFF4A148C),
+                                              ),
+                                            ),
+                                            const SizedBox(width: 10),
+                                            Text(
+                                              "Loading reasons...",
+                                              style: GoogleFonts.poppins(
+                                                fontSize: 12,
+                                                color: Colors.grey.shade600,
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ),
-                                    ),
+                                    ] else ...[
+                                      DropdownButtonFormField<String>(
+                                        value: selectedReason,
+                                        isExpanded: true,
+                                        decoration: InputDecoration(
+                                          labelText: "Select Reason *",
+                                          labelStyle: GoogleFonts.poppins(
+                                            fontSize: 12,
+                                            color: const Color(0xFF4A148C),
+                                          ),
+                                          filled: true,
+                                          fillColor: Colors.white,
+                                          contentPadding: const EdgeInsets.symmetric(
+                                            horizontal: 12,
+                                            vertical: 10,
+                                          ),
+                                          border: OutlineInputBorder(
+                                            borderRadius: BorderRadius.circular(8),
+                                            borderSide: BorderSide(color: Colors.grey.shade300),
+                                          ),
+                                          focusedBorder: OutlineInputBorder(
+                                            borderRadius: BorderRadius.circular(8),
+                                            borderSide: const BorderSide(
+                                              color: Color(0xFF4A148C),
+                                              width: 1.5,
+                                            ),
+                                          ),
+                                        ),
+                                        hint: Text(
+                                          "Choose a reason...",
+                                          style: GoogleFonts.poppins(
+                                            fontSize: 12,
+                                            color: Colors.grey.shade500,
+                                          ),
+                                        ),
+                                        items: [
+                                          if (incompleteReasons != null)
+                                            ...incompleteReasons!
+                                                .map((r) => r.trim())
+                                                .where((r) => r.isNotEmpty && r.toLowerCase() != 'other')
+                                                .toSet()
+                                                .map(
+                                                  (r) => DropdownMenuItem<String>(
+                                                    value: r,
+                                                    child: Text(
+                                                      r,
+                                                      style: GoogleFonts.poppins(fontSize: 12.5),
+                                                      overflow: TextOverflow.ellipsis,
+                                                    ),
+                                                  ),
+                                                ),
+                                          DropdownMenuItem<String>(
+                                            value: 'Other',
+                                            child: Text(
+                                              "Other (Type manually)",
+                                              style: GoogleFonts.poppins(
+                                                fontSize: 12.5,
+                                                fontWeight: FontWeight.w600,
+                                                color: const Color(0xFF4A148C),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                        onChanged: (val) {
+                                          setDialogState(() {
+                                            selectedReason = val;
+                                            if (reasonError != null) reasonError = null;
+                                          });
+                                        },
+                                      ),
+                                      if (selectedReason == 'Other' ||
+                                          (incompleteReasons != null && incompleteReasons!.isEmpty)) ...[
+                                        const SizedBox(height: 10),
+                                        TextField(
+                                          controller: reasonCtrl,
+                                          maxLines: 3,
+                                          minLines: 2,
+                                          autofocus: true,
+                                          onChanged: (_) {
+                                            if (reasonError != null) {
+                                              setDialogState(() => reasonError = null);
+                                            }
+                                          },
+                                          style: GoogleFonts.poppins(fontSize: 13),
+                                          decoration: InputDecoration(
+                                            hintText: "Enter your reason (min. 5 characters)...",
+                                            hintStyle: GoogleFonts.poppins(
+                                              fontSize: 12,
+                                              color: Colors.grey.shade500,
+                                            ),
+                                            errorText: reasonError,
+                                            filled: true,
+                                            fillColor: Colors.white,
+                                            contentPadding: const EdgeInsets.symmetric(
+                                              horizontal: 12,
+                                              vertical: 10,
+                                            ),
+                                            border: OutlineInputBorder(
+                                              borderRadius: BorderRadius.circular(8),
+                                              borderSide: BorderSide(color: Colors.grey.shade300),
+                                            ),
+                                            focusedBorder: OutlineInputBorder(
+                                              borderRadius: BorderRadius.circular(8),
+                                              borderSide: const BorderSide(
+                                                color: Color(0xFF4A148C),
+                                                width: 1.5,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                      if (reasonError != null && selectedReason != 'Other') ...[
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          reasonError!,
+                                          style: const TextStyle(color: Colors.red, fontSize: 11),
+                                        ),
+                                      ],
+                                    ],
                                   ],
                                 ),
                               ),
@@ -367,6 +576,8 @@ class _TourPlanReviewScreenState extends State<TourPlanReviewScreen> {
                                         setDialogState(() {
                                           showReasonInput = false;
                                           reasonError = null;
+                                          selectedReason = null;
+                                          reasonCtrl.clear();
                                         });
                                       },
                                       style: OutlinedButton.styleFrom(
@@ -393,16 +604,30 @@ class _TourPlanReviewScreenState extends State<TourPlanReviewScreen> {
                                     height: 44,
                                     child: ElevatedButton(
                                       onPressed: () {
-                                        final r = reasonCtrl.text.trim();
-                                        if (r.isEmpty) {
-                                          setDialogState(() => reasonError = "Reason is required.");
-                                          return;
+                                        if (selectedReason == null || selectedReason!.isEmpty) {
+                                          if (incompleteReasons == null || incompleteReasons!.isNotEmpty) {
+                                            setDialogState(() => reasonError = "Please select a reason from the dropdown.");
+                                            return;
+                                          }
                                         }
-                                        if (r.length < 5) {
-                                          setDialogState(() => reasonError = "Please enter a valid reason (at least 5 characters).");
-                                          return;
+
+                                        final String finalReason;
+                                        if (selectedReason == 'Other' ||
+                                            (incompleteReasons != null && incompleteReasons!.isEmpty)) {
+                                          final r = reasonCtrl.text.trim();
+                                          if (r.isEmpty) {
+                                            setDialogState(() => reasonError = "Reason is required.");
+                                            return;
+                                          }
+                                          if (r.length < 5) {
+                                            setDialogState(() => reasonError = "Please enter a valid reason (at least 5 characters).");
+                                            return;
+                                          }
+                                          finalReason = r;
+                                        } else {
+                                          finalReason = selectedReason!;
                                         }
-                                        Navigator.pop(ctx, r);
+                                        Navigator.pop(ctx, finalReason);
                                       },
                                       style: ElevatedButton.styleFrom(
                                         backgroundColor: const Color(0xFF4A148C),
@@ -455,7 +680,12 @@ class _TourPlanReviewScreenState extends State<TourPlanReviewScreen> {
                                   height: 42,
                                   child: OutlinedButton(
                                     onPressed: () {
-                                      setDialogState(() => showReasonInput = true);
+                                      setDialogState(() {
+                                        showReasonInput = true;
+                                        if (incompleteReasons == null && !isLoadingIncompleteReasons) {
+                                          fetchIncompleteReasons(setDialogState);
+                                        }
+                                      });
                                     },
                                     style: OutlinedButton.styleFrom(
                                       foregroundColor: const Color(0xFF4A148C),
@@ -485,6 +715,7 @@ class _TourPlanReviewScreenState extends State<TourPlanReviewScreen> {
       },
     );
 
+    dialogOpen = false;
     reasonCtrl.dispose();
 
     if (overrideReason != null && overrideReason.trim().isNotEmpty && mounted) {
@@ -723,6 +954,9 @@ class _TourPlanReviewScreenState extends State<TourPlanReviewScreen> {
     }
 
     bool hasRemark = plan != null && plan['remark'] != null && plan['remark'].toString().trim().isNotEmpty;
+    final List<String> workedWithNames =
+        extractWorkedWithTerritoryNames(plan, widget.subordinates);
+    final bool hasWorkedWith = workedWithNames.isNotEmpty;
 
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -786,12 +1020,46 @@ class _TourPlanReviewScreenState extends State<TourPlanReviewScreen> {
                   fontSize: 13,
                 ),
               ),
-        subtitle: (hasCampaign || hasRemark)
+        subtitle: (hasCampaign || hasRemark || hasWorkedWith)
             ? Padding(
                 padding: const EdgeInsets.only(top: 4),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    if (hasWorkedWith) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Wrap(
+                          spacing: 4,
+                          runSpacing: 4,
+                          children: workedWithNames.map((name) {
+                            return Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: Colors.blue.shade50,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: Colors.blue.shade200),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.handshake, size: 10, color: Color(0xFF2E3192)),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    name,
+                                    style: const TextStyle(
+                                      fontSize: 10,
+                                      color: Color(0xFF2E3192),
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ),
+                    ],
                     if (hasCampaign) ...[
                       if (plan['campaigns'] is List && (plan['campaigns'] as List).isNotEmpty)
                         for (var c in (plan['campaigns'] as List))
@@ -848,7 +1116,7 @@ class _TourPlanReviewScreenState extends State<TourPlanReviewScreen> {
                                               borderRadius: BorderRadius.circular(10),
                                             ),
                                             child: Text(
-                                              "${cDocNames.length} ${cDocNames.length == 1 ? 'Doc' : 'Docs'}",
+                                              "${cDocNames.length} ${cDocNames.length == 1 ? 'Call' : 'Calls'}",
                                               style: const TextStyle(fontSize: 9, color: Colors.white, fontWeight: FontWeight.bold),
                                             ),
                                           ),
@@ -928,7 +1196,7 @@ class _TourPlanReviewScreenState extends State<TourPlanReviewScreen> {
                                         borderRadius: BorderRadius.circular(4),
                                       ),
                                       child: Text(
-                                        "$doctorCount Docs",
+                                        "$doctorCount ${doctorCount == 1 ? 'Call' : 'Calls'}",
                                         style: const TextStyle(fontSize: 9, color: Colors.white, fontWeight: FontWeight.bold),
                                       ),
                                     ),
