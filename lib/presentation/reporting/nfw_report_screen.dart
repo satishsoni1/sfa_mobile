@@ -238,18 +238,24 @@ class AddNfwReportScreen extends StatefulWidget {
 }
 
 class _AddNfwReportScreenState extends State<AddNfwReportScreen> {
+  static const Color _primaryColor = Color(0xFF4A148C);
+
   final _remarksController = TextEditingController();
   DateTime _selectedDate = DateTime.now();
   String? _selectedActivity;
   bool _isLoading = false;
 
-  // Areas state from API: https://zorvia.globalspace.in/api/areas
+  List<dynamic> _subordinates = [];
+  bool _isLoadingSubordinates = false;
+  dynamic _selectedRouteOwner;
+
   List<Map<String, dynamic>> _areas = [];
   bool _isLoadingAreas = false;
+  int _areaFetchRequestId = 0;
   dynamic _selectedAreaId;
   Map<String, dynamic>? _selectedArea;
 
-  List<String> _activities = [
+  final List<String> _activities = [
     "Head Office Meeting",
     "Cycle Meeting",
     "Training",
@@ -263,7 +269,7 @@ class _AddNfwReportScreenState extends State<AddNfwReportScreen> {
   @override
   void initState() {
     super.initState();
-    _loadActivities();
+    _fetchSubordinates();
     _fetchAreas();
   }
 
@@ -273,27 +279,42 @@ class _AddNfwReportScreenState extends State<AddNfwReportScreen> {
     super.dispose();
   }
 
-  Future<void> _loadActivities() async {
+  Future<void> _fetchSubordinates() async {
+    setState(() => _isLoadingSubordinates = true);
     try {
-      final items = await ApiService().getOnlyNfwActivities();
-      if (items.isNotEmpty && mounted) {
-        setState(() {
-          _activities = items;
-          if (_selectedActivity != null && !_activities.contains(_selectedActivity)) {
-            _activities.add(_selectedActivity!);
-          }
-        });
-      }
+      final subs = await ApiService().getSubordinates();
+      if (!mounted) return;
+      setState(() {
+        _subordinates = subs;
+        _isLoadingSubordinates = false;
+      });
     } catch (e) {
-      debugPrint("Error loading NFW activities: $e");
+      debugPrint("Error loading subordinates in NFW: $e");
+      if (mounted) {
+        setState(() => _isLoadingSubordinates = false);
+      }
     }
   }
 
   Future<void> _fetchAreas() async {
+    final int requestId = ++_areaFetchRequestId;
+    final dynamic owner = _selectedRouteOwner;
+    final int? targetUserId = owner is Map
+        ? int.tryParse(owner['id']?.toString() ?? '')
+        : null;
+
+    if (owner != null && targetUserId == null) {
+      setState(() {
+        _areas = [];
+        _isLoadingAreas = false;
+      });
+      return;
+    }
+
     setState(() => _isLoadingAreas = true);
     try {
-      final areas = await ApiService().fetchUserAreas();
-      if (!mounted) return;
+      final areas = await ApiService().fetchUserAreas(userId: targetUserId);
+      if (!mounted || requestId != _areaFetchRequestId) return;
 
       // Deduplicate by ID to guarantee unique dropdown items
       final seenIds = <String>{};
@@ -312,10 +333,58 @@ class _AddNfwReportScreenState extends State<AddNfwReportScreen> {
       });
     } catch (e) {
       debugPrint("Error fetching areas: $e");
-      if (mounted) {
+      if (mounted && requestId == _areaFetchRequestId) {
         setState(() => _isLoadingAreas = false);
       }
     }
+  }
+
+  void _onRouteOwnerSelected(dynamic owner) {
+    final int? prevId = _selectedRouteOwner is Map
+        ? int.tryParse(_selectedRouteOwner['id']?.toString() ?? '')
+        : null;
+    final int? nextId = owner is Map
+        ? int.tryParse(owner['id']?.toString() ?? '')
+        : null;
+    if (prevId == nextId && (_areas.isNotEmpty || _isLoadingAreas)) return;
+
+    setState(() {
+      _selectedRouteOwner = owner;
+      _selectedAreaId = null;
+      _selectedArea = null;
+      _areas = [];
+    });
+    _fetchAreas();
+  }
+
+  String _routeOwnerDisplayName() {
+    if (_selectedRouteOwner is! Map) return "Own (My Routes)";
+    return (_selectedRouteOwner['name'] ??
+            _selectedRouteOwner['full_name'] ??
+            'Subordinate')
+        .toString();
+  }
+
+  String? _routeOwnerSubtitle() {
+    if (_selectedRouteOwner is! Map) return "Default";
+    final desig = _selectedRouteOwner['designation']?.toString().trim() ?? '';
+    final hq = _selectedRouteOwner['head_qtr']?.toString().trim() ?? '';
+    final parts = [desig, hq].where((s) => s.isNotEmpty).toList();
+    return parts.isNotEmpty ? parts.join(' • ') : null;
+  }
+
+  void _showRouteOwnerPicker() {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (ctx) => _NfwRouteOwnerSearchSheet(
+        subordinates: _subordinates,
+        selectedOwner: _selectedRouteOwner,
+        primaryColor: _primaryColor,
+        onSelect: _onRouteOwnerSelected,
+      ),
+    );
   }
 
   Future<void> _submit() async {
@@ -332,7 +401,7 @@ class _AddNfwReportScreenState extends State<AddNfwReportScreen> {
     if (_selectedAreaId == null || _selectedArea == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text("Please select an area"),
+          content: Text("Please select an route"),
           backgroundColor: Colors.red,
         ),
       );
@@ -417,19 +486,13 @@ class _AddNfwReportScreenState extends State<AddNfwReportScreen> {
             ),
             const SizedBox(height: 24),
 
-            _buildLabel("Activity Type"),
+            _buildLabel("Activity Type*"),
             DropdownButtonFormField<String>(
               value: _selectedActivity,
               decoration: _inputDecoration("Select Activity"),
-              items: (() {
-                final list = List<String>.from(_activities);
-                if (_selectedActivity != null && !list.contains(_selectedActivity)) {
-                  list.add(_selectedActivity!);
-                }
-                return list
-                    .map((a) => DropdownMenuItem(value: a, child: Text(a)))
-                    .toList();
-              })(),
+              items: _activities
+                  .map((a) => DropdownMenuItem(value: a, child: Text(a)))
+                  .toList(),
               onChanged: (val) {
                 setState(() {
                   _selectedActivity = val;
@@ -438,7 +501,84 @@ class _AddNfwReportScreenState extends State<AddNfwReportScreen> {
             ),
             const SizedBox(height: 24),
 
-            _buildLabel("Area *"),
+            if (_subordinates.isNotEmpty || _isLoadingSubordinates) ...[
+              _buildLabel("Route For"),
+              InkWell(
+                onTap: _subordinates.isNotEmpty ? _showRouteOwnerPicker : null,
+                borderRadius: BorderRadius.circular(8),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF3E5F5).withValues(alpha: 0.45),
+                    border: Border.all(
+                      color: _selectedRouteOwner != null
+                          ? _primaryColor
+                          : Colors.grey.shade400,
+                    ),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        _selectedRouteOwner == null
+                            ? Icons.person_pin_circle
+                            : Icons.badge_outlined,
+                        color: _primaryColor,
+                        size: 20,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _routeOwnerDisplayName(),
+                              style: GoogleFonts.poppins(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w600,
+                                color: _primaryColor,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            if (_routeOwnerSubtitle() != null)
+                              Text(
+                                _routeOwnerSubtitle()!,
+                                style: GoogleFonts.poppins(
+                                  fontSize: 11,
+                                  color: Colors.grey.shade700,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                          ],
+                        ),
+                      ),
+                      if (_isLoadingSubordinates)
+                        const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: _primaryColor,
+                          ),
+                        )
+                      else if (_subordinates.isNotEmpty)
+                        const Icon(
+                          Icons.arrow_drop_down_circle_outlined,
+                          color: _primaryColor,
+                          size: 20,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+            ],
+
+            _buildLabel(
+              _selectedRouteOwner == null
+                  ? "Route *"
+                  : "Route (${_routeOwnerDisplayName()}) *",
+            ),
             if (_isLoadingAreas)
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -458,32 +598,51 @@ class _AddNfwReportScreenState extends State<AddNfwReportScreen> {
                     ),
                     SizedBox(width: 12),
                     Text(
-                      "Loading areas...",
+                      "Loading routes...",
                       style: TextStyle(color: Colors.grey, fontSize: 14),
                     ),
                   ],
                 ),
               )
             else if (_areas.isEmpty)
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                decoration: BoxDecoration(
-                  border: Border.all(color: Colors.grey.shade400),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  "No areas found",
-                  style: TextStyle(color: Colors.grey.shade600, fontSize: 14),
+              InkWell(
+                onTap: _subordinates.isNotEmpty ? _showRouteOwnerPicker : null,
+                borderRadius: BorderRadius.circular(8),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  decoration: BoxDecoration(
+                    border: Border.all(color: Colors.grey.shade400),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _selectedRouteOwner == null && _subordinates.isNotEmpty
+                              ? "No own routes found. Tap to select a subordinate."
+                              : "No routes found",
+                          style: TextStyle(color: Colors.grey.shade700, fontSize: 13.5),
+                        ),
+                      ),
+                      if (_subordinates.isNotEmpty)
+                        const Icon(Icons.swap_horiz, color: _primaryColor, size: 20),
+                    ],
+                  ),
                 ),
               )
             else
               DropdownButtonFormField<dynamic>(
+                key: ValueKey(
+                  _selectedRouteOwner is Map
+                      ? (_selectedRouteOwner['id'] ?? 'sub')
+                      : 'own',
+                ),
                 value: _areas.any((a) => a['id'] == _selectedAreaId)
                     ? _selectedAreaId
                     : null,
                 isExpanded: true,
-                decoration: _inputDecoration("Select Area").copyWith(
+                decoration: _inputDecoration("Select Route ").copyWith(
                   prefixIcon: const Icon(
                     Icons.location_on_outlined,
                     color: Color(0xFF4A148C),
@@ -578,6 +737,250 @@ class _AddNfwReportScreenState extends State<AddNfwReportScreen> {
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       hintText: hint,
+    );
+  }
+}
+
+class _NfwRouteOwnerSearchSheet extends StatefulWidget {
+  final List<dynamic> subordinates;
+  final dynamic selectedOwner;
+  final Color primaryColor;
+  final void Function(dynamic owner) onSelect;
+
+  const _NfwRouteOwnerSearchSheet({
+    required this.subordinates,
+    required this.selectedOwner,
+    required this.primaryColor,
+    required this.onSelect,
+  });
+
+  @override
+  State<_NfwRouteOwnerSearchSheet> createState() =>
+      _NfwRouteOwnerSearchSheetState();
+}
+
+class _NfwRouteOwnerSearchSheetState extends State<_NfwRouteOwnerSearchSheet> {
+  String _searchQuery = '';
+  late List<dynamic> _filteredSubordinates;
+
+  @override
+  void initState() {
+    super.initState();
+    _filteredSubordinates = widget.subordinates;
+  }
+
+  void _filter(String query) {
+    final q = query.trim().toLowerCase();
+    setState(() {
+      _searchQuery = query;
+      if (q.isEmpty) {
+        _filteredSubordinates = widget.subordinates;
+        return;
+      }
+      _filteredSubordinates = widget.subordinates.where((sub) {
+        if (sub is! Map) return false;
+        final name =
+            (sub['name'] ?? sub['full_name'] ?? '').toString().toLowerCase();
+        final desig = (sub['designation'] ?? '').toString().toLowerCase();
+        final hq = (sub['head_qtr'] ?? '').toString().toLowerCase();
+        return name.contains(q) || desig.contains(q) || hq.contains(q);
+      }).toList();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _searchQuery.trim().toLowerCase();
+    final bool showOwnTile = q.isEmpty ||
+        'own (my routes)'.contains(q) ||
+        'default'.contains(q) ||
+        'self'.contains(q);
+
+    final selectedOwnerId = widget.selectedOwner is Map
+        ? widget.selectedOwner['id']?.toString()
+        : null;
+
+    return Container(
+      height: MediaQuery.of(context).size.height * 0.75,
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      child: Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 14),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: Colors.grey.shade200)),
+            ),
+            child: Column(
+              children: [
+                Container(
+                  height: 4,
+                  width: 40,
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade300,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      "Select User for Route",
+                      style: GoogleFonts.poppins(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.close),
+                      onPressed: () => Navigator.pop(context),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  onChanged: _filter,
+                  decoration: InputDecoration(
+                    hintText: "Search subordinate by name, designation, HQ...",
+                    hintStyle: GoogleFonts.poppins(
+                      fontSize: 12.5,
+                      color: Colors.grey.shade500,
+                    ),
+                    prefixIcon: Icon(Icons.search, color: widget.primaryColor),
+                    filled: true,
+                    fillColor: Colors.grey.shade100,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 0),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: (!showOwnTile && _filteredSubordinates.isEmpty)
+                ? Center(
+                    child: Text(
+                      "No matching subordinates found.",
+                      style: GoogleFonts.poppins(color: Colors.grey.shade500),
+                    ),
+                  )
+                : ListView.builder(
+                    padding: const EdgeInsets.all(14),
+                    itemCount: _filteredSubordinates.length + (showOwnTile ? 1 : 0),
+                    itemBuilder: (context, index) {
+                      if (showOwnTile && index == 0) {
+                        final isSelected = widget.selectedOwner == null;
+                        return _buildOwnerTile(
+                          title: "Own (My Routes)",
+                          subtitle: "Default",
+                          isSelected: isSelected,
+                          isOwn: true,
+                          onTap: () {
+                            Navigator.pop(context);
+                            widget.onSelect(null);
+                          },
+                        );
+                      }
+
+                      final subIndex = showOwnTile ? index - 1 : index;
+                      final sub = _filteredSubordinates[subIndex];
+                      if (sub is! Map) return const SizedBox.shrink();
+
+                      final subId = sub['id']?.toString();
+                      final isSelected =
+                          selectedOwnerId != null && subId == selectedOwnerId;
+                      final name =
+                          (sub['name'] ?? sub['full_name'] ?? 'Subordinate')
+                              .toString();
+                      final desig =
+                          (sub['designation'] ?? '').toString().trim();
+                      final hq = (sub['head_qtr'] ?? '').toString().trim();
+                      final subtitle = [desig, hq]
+                          .where((s) => s.isNotEmpty)
+                          .join(' • ');
+
+                      return _buildOwnerTile(
+                        title: name,
+                        subtitle: subtitle.isNotEmpty ? subtitle : 'Subordinate',
+                        imageUrl: sub['photo']?.toString(),
+                        isSelected: isSelected,
+                        onTap: () {
+                          Navigator.pop(context);
+                          widget.onSelect(sub);
+                        },
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOwnerTile({
+    required String title,
+    required String subtitle,
+    String? imageUrl,
+    required bool isSelected,
+    bool isOwn = false,
+    required VoidCallback onTap,
+  }) {
+    final String? trimmedImageUrl =
+        (imageUrl != null && imageUrl.trim().isNotEmpty)
+            ? imageUrl.trim()
+            : null;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        color: isSelected
+            ? widget.primaryColor.withValues(alpha: 0.06)
+            : Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isSelected ? widget.primaryColor : Colors.grey.shade200,
+          width: isSelected ? 1.5 : 1,
+        ),
+      ),
+      child: ListTile(
+        onTap: onTap,
+        leading: CircleAvatar(
+          backgroundColor: isOwn
+              ? widget.primaryColor.withValues(alpha: 0.12)
+              : Colors.grey.shade100,
+          backgroundImage:
+              trimmedImageUrl != null ? NetworkImage(trimmedImageUrl) : null,
+          child: trimmedImageUrl == null
+              ? Icon(
+                  isOwn ? Icons.person_pin_circle : Icons.person,
+                  color: isOwn ? widget.primaryColor : Colors.grey.shade500,
+                )
+              : null,
+        ),
+        title: Text(
+          title,
+          style: GoogleFonts.poppins(
+            fontWeight: FontWeight.w600,
+            fontSize: 14,
+            color: isSelected ? widget.primaryColor : Colors.black87,
+          ),
+        ),
+        subtitle: Text(
+          subtitle,
+          style: GoogleFonts.poppins(
+            fontSize: 11.5,
+            color: Colors.grey.shade600,
+          ),
+        ),
+        trailing: isSelected
+            ? Icon(Icons.check_circle, color: widget.primaryColor)
+            : null,
+      ),
     );
   }
 }
