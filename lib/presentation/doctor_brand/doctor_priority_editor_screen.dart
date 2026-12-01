@@ -992,7 +992,7 @@ class _AddBrandSheetState extends State<_AddBrandSheet> {
   @override
   void initState() {
     super.initState();
-    _filtered = widget.allBrands;
+    _filtered = _buildFilteredSorted('');
   }
 
   @override
@@ -1001,19 +1001,36 @@ class _AddBrandSheetState extends State<_AddBrandSheet> {
     super.dispose();
   }
 
+  List<BrandPriorityBrand> _buildFilteredSorted(String query) {
+    final q = query.toLowerCase().trim();
+    final indexed = widget.allBrands.asMap().entries.where((entry) {
+      if (q.isEmpty) return true;
+      final b = entry.value;
+      final cluster = b.brandCluster.toLowerCase();
+      final name = b.brandName.toLowerCase();
+      final comp = (b.composition ?? '').toLowerCase();
+      return cluster.contains(q) || name.contains(q) || comp.contains(q);
+    }).toList();
+
+    int tierFor(BrandPriorityBrand b) {
+      if (_isPathfinder(b.brandCluster)) {
+        return widget.isBrandAdded(b.brandCluster) ? 1 : 0;
+      }
+      return 2;
+    }
+
+    indexed.sort((a, b) {
+      final tierDiff = tierFor(a.value).compareTo(tierFor(b.value));
+      if (tierDiff != 0) return tierDiff;
+      return a.key.compareTo(b.key);
+    });
+
+    return indexed.map((e) => e.value).toList();
+  }
+
   void _filter(String query) {
     setState(() {
-      final q = query.toLowerCase().trim();
-      if (q.isEmpty) {
-        _filtered = widget.allBrands;
-      } else {
-        _filtered = widget.allBrands.where((b) {
-          final cluster = b.brandCluster.toLowerCase();
-          final name = b.brandName.toLowerCase();
-          final comp = (b.composition ?? '').toLowerCase();
-          return cluster.contains(q) || name.contains(q) || comp.contains(q);
-        }).toList();
-      }
+      _filtered = _buildFilteredSorted(query);
     });
   }
 
