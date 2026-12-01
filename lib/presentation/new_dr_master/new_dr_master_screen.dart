@@ -6,6 +6,7 @@ import '../../data/models/new_doctor.dart';
 import '../../data/models/speciality_target.dart';
 import '../../data/services/api_service.dart';
 import '../../providers/auth_provider.dart';
+import '../widgets/subordinate_search_sheet.dart';
 import 'add_edit_new_doctor_screen.dart';
 
 class NewDrMasterScreen extends StatefulWidget {
@@ -1385,36 +1386,85 @@ class _NewDrMasterScreenState extends State<NewDrMasterScreen>
     );
   }
 
+  void _showSubordinatePicker() {
+    final selectedSub = _subordinates.firstWhere(
+      (s) => (int.tryParse(s['id']?.toString() ?? '0') ?? 0) == _selectedSubId,
+      orElse: () => null,
+    );
+    SubordinateSearchSheet.show<dynamic>(
+      context,
+      items: _subordinates,
+      nameOf: (s) => SubordinateSearchSheet.extractName(s),
+      subtitleOf: (s) => SubordinateSearchSheet.extractSubtitle(s),
+      searchTokensOf: (s) => SubordinateSearchSheet.extractSearchTokens(s),
+      imageUrlOf: (s) => SubordinateSearchSheet.extractPhoto(s),
+      isSelected: (s) =>
+          selectedSub != null &&
+          s['id']?.toString() == selectedSub['id']?.toString(),
+      primaryColor: _purple,
+      title: 'Select Team Member',
+      onSelect: (s) {
+        if (s == null) return;
+        final val = int.tryParse(s['id']?.toString() ?? '0');
+        if (val == null || val == 0) return;
+        setState(() {
+          _selectedSubId      = val;
+          _subDoctors         = [];
+          _subApprovalStatus  = null;
+          _subRejectionReason = null;
+        });
+        _loadSubDoctors(val);
+      },
+    );
+  }
+
   Widget _buildSubordinatePicker() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey.shade200),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<int>(
-          value: _selectedSubId,
-          isExpanded: true,
-          hint: Text('Select team member',
-              style: TextStyle(color: Colors.grey.shade500, fontSize: 13)),
-          icon: Icon(Icons.expand_more, color: Colors.grey.shade500),
-          items: _subordinates.map((s) => DropdownMenuItem<int>(
-            value: s['id'] as int,
-            child: Text(s['name'] ?? '', style: const TextStyle(fontSize: 14)),
-          )).toList(),
-          onChanged: (val) {
-            setState(() {
-              _selectedSubId      = val;
-              _subDoctors         = [];
-              _subApprovalStatus  = null;
-              _subRejectionReason = null;
-            });
-            if (val != null) _loadSubDoctors(val);
-          },
-        ),
-      ),
+    final selectedSub = _subordinates.firstWhere(
+      (s) => (int.tryParse(s['id']?.toString() ?? '0') ?? 0) == _selectedSubId,
+      orElse: () => null,
+    );
+    final selectedName = selectedSub != null
+        ? SubordinateSearchSheet.extractName(selectedSub)
+        : 'Select team member';
+
+    // Original plain DropdownButton replaced with searchable SubordinateSearchSheet:
+    // return Container(
+    //   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+    //   decoration: BoxDecoration(
+    //     color: Colors.white,
+    //     borderRadius: BorderRadius.circular(12),
+    //     border: Border.all(color: Colors.grey.shade200),
+    //   ),
+    //   child: DropdownButtonHideUnderline(
+    //     child: DropdownButton<int>(
+    //       value: _selectedSubId,
+    //       isExpanded: true,
+    //       hint: Text('Select team member',
+    //           style: TextStyle(color: Colors.grey.shade500, fontSize: 13)),
+    //       icon: Icon(Icons.expand_more, color: Colors.grey.shade500),
+    //       items: _subordinates.map((s) => DropdownMenuItem<int>(
+    //         value: s['id'] as int,
+    //         child: Text(s['name'] ?? '', style: const TextStyle(fontSize: 14)),
+    //       )).toList(),
+    //       onChanged: (val) {
+    //         setState(() {
+    //           _selectedSubId      = val;
+    //           _subDoctors         = [];
+    //           _subApprovalStatus  = null;
+    //           _subRejectionReason = null;
+    //         });
+    //         if (val != null) _loadSubDoctors(val);
+    //       },
+    //     ),
+    //   ),
+    // );
+    return SubordinatePickerField(
+      label: selectedName,
+      hasSelection: selectedSub != null,
+      primaryColor: _purple,
+      borderRadius: 12,
+      borderColor: Colors.grey.shade200,
+      onTap: _showSubordinatePicker,
     );
   }
 

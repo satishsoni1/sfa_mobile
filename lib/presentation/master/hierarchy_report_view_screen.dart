@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 import 'package:zforce/core/constants/app_colors.dart';
 import 'package:zforce/data/services/api_service.dart';
 import 'reports_dashboard_screen.dart'; // For ReportType enum
+import '../widgets/subordinate_search_sheet.dart';
 import 'package:universal_html/html.dart' as html; // 👇 NEW: Safe web HTML access
 
 class HierarchyReportViewScreen extends StatefulWidget {
@@ -204,8 +205,44 @@ class _HierarchyReportViewScreenState extends State<HierarchyReportViewScreen> {
       ),
     );
   }
+  void _showTeamMemberPicker() {
+    final teamOnly =
+        _teamMembers.where((emp) => emp['id'] != 'All Team').toList();
+    SubordinateSearchSheet.show<Map<String, String>>(
+      context,
+      items: teamOnly,
+      nameOf: (e) => SubordinateSearchSheet.extractName(e),
+      subtitleOf: (e) => SubordinateSearchSheet.extractSubtitle(e),
+      searchTokensOf: (e) => SubordinateSearchSheet.extractSearchTokens(e),
+      imageUrlOf: (e) => SubordinateSearchSheet.extractPhoto(e),
+      isSelected: (e) => e['id'] == _selectedEmployeeId,
+      primaryColor: AppColors.primary,
+      title: 'Select Team Member',
+      includeTopOption: true,
+      topOptionTitle: 'All Team',
+      topOptionSubtitle: 'Entire Team',
+      topOptionExtraSearchTerms: const ['all team', 'all', 'team'],
+      isTopOptionSelected: _selectedEmployeeId == 'All Team',
+      onSelectTopOption: () {
+        if (_selectedEmployeeId == 'All Team') return;
+        setState(() => _selectedEmployeeId = 'All Team');
+        _fetchReportData();
+      },
+      onSelect: (emp) {
+        if (emp == null || emp['id'] == null) return;
+        setState(() => _selectedEmployeeId = emp['id']!);
+        _fetchReportData();
+      },
+    );
+  }
+
   // --- TOP FILTER (DYNAMIC) ---
   Widget _buildHierarchyFilter() {
+    final selectedMember = _teamMembers.firstWhere(
+      (emp) => emp['id'] == _selectedEmployeeId,
+      orElse: () => {'id': _selectedEmployeeId, 'name': _selectedEmployeeId},
+    );
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: const BoxDecoration(
@@ -214,44 +251,52 @@ class _HierarchyReportViewScreenState extends State<HierarchyReportViewScreen> {
       ),
       child: Column(
         children: [
-          // 1. Employee Dropdown
-          Row(
-            children: [
-              const Icon(Icons.people_alt_outlined, color: AppColors.primary),
-              const SizedBox(width: 12),
-              Expanded(
-                child: DropdownButtonHideUnderline(
-                  child: DropdownButton<String>(
-                    value: _selectedEmployeeId,
-                    isExpanded: true,
-                    icon: const Icon(
-                      Icons.arrow_drop_down,
-                      color: AppColors.primary,
-                    ),
-                    items: _teamMembers
-                        .map(
-                          (emp) => DropdownMenuItem(
-                            value: emp['id'],
-                            child: Text(
-                              emp['name']!,
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 14,
-                              ),
-                            ),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: (val) {
-                      if (val != null) {
-                        setState(() => _selectedEmployeeId = val);
-                        _fetchReportData();
-                      }
-                    },
-                  ),
-                ),
-              ),
-            ],
+          // 1. Employee Searchable Selector (replaces plain DropdownButton)
+          // Row(
+          //   children: [
+          //     const Icon(Icons.people_alt_outlined, color: AppColors.primary),
+          //     const SizedBox(width: 12),
+          //     Expanded(
+          //       child: DropdownButtonHideUnderline(
+          //         child: DropdownButton<String>(
+          //           value: _selectedEmployeeId,
+          //           isExpanded: true,
+          //           icon: const Icon(
+          //             Icons.arrow_drop_down,
+          //             color: AppColors.primary,
+          //           ),
+          //           items: _teamMembers
+          //               .map(
+          //                 (emp) => DropdownMenuItem(
+          //                   value: emp['id'],
+          //                   child: Text(
+          //                     emp['name']!,
+          //                     style: const TextStyle(
+          //                       fontWeight: FontWeight.bold,
+          //                       fontSize: 14,
+          //                     ),
+          //                   ),
+          //                 ),
+          //               )
+          //               .toList(),
+          //           onChanged: (val) {
+          //             if (val != null) {
+          //               setState(() => _selectedEmployeeId = val);
+          //               _fetchReportData();
+          //             }
+          //           },
+          //         ),
+          //       ),
+          //     ),
+          //   ],
+          // ),
+          SubordinatePickerField(
+            label: selectedMember['name'] ?? _selectedEmployeeId,
+            hasSelection: true,
+            leadingIcon: Icons.people_alt_outlined,
+            primaryColor: AppColors.primary,
+            backgroundColor: const Color(0xFFF7F9FB),
+            onTap: _showTeamMemberPicker,
           ),
           const Divider(height: 16),
           // 2. Date Picker

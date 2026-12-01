@@ -6,6 +6,7 @@ import '../../providers/report_provider.dart';
 import '../../data/services/api_service.dart';
 import '../../data/models/doctor.dart';
 import '../../data/models/tour_plan.dart';
+import '../widgets/subordinate_search_sheet.dart';
 
 class CreateTourPlanScreen extends StatefulWidget {
   final DateTime initialDate;
@@ -254,39 +255,100 @@ class _CreateTourPlanScreenState extends State<CreateTourPlanScreen> {
                           setState(() => _selectedActivityType = val),
                     )
                   else ...[
-                    // Subordinate Dropdown
+                    // Subordinate Searchable Selector (replaces plain DropdownButton)
                     if (_subordinates.isNotEmpty)
-                      Container(
-                        margin: const EdgeInsets.only(bottom: 10),
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        decoration: BoxDecoration(
-                          color: Colors.grey.shade50,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: Colors.grey.shade300),
-                        ),
-                        child: DropdownButtonHideUnderline(
-                          child: DropdownButton<int?>(
-                            value: _selectedContextUserId,
-                            isExpanded: true,
-                            icon: Icon(
-                              Icons.person_search,
-                              color: _primaryColor,
-                            ),
-                            hint: const Text("Select Territory / User"),
-                            items: [
-                              const DropdownMenuItem(
-                                value: null,
-                                child: Text("Myself (My Territory)"),
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        // Original plain DropdownButton:
+                        // child: Container(
+                        //   margin: const EdgeInsets.only(bottom: 10),
+                        //   padding: const EdgeInsets.symmetric(horizontal: 12),
+                        //   decoration: BoxDecoration(
+                        //     color: Colors.grey.shade50,
+                        //     borderRadius: BorderRadius.circular(8),
+                        //     border: Border.all(color: Colors.grey.shade300),
+                        //   ),
+                        //   child: DropdownButtonHideUnderline(
+                        //     child: DropdownButton<int?>(
+                        //       value: _selectedContextUserId,
+                        //       isExpanded: true,
+                        //       icon: Icon(
+                        //         Icons.person_search,
+                        //         color: _primaryColor,
+                        //       ),
+                        //       hint: const Text("Select Territory / User"),
+                        //       items: [
+                        //         const DropdownMenuItem(
+                        //           value: null,
+                        //           child: Text("Myself (My Territory)"),
+                        //         ),
+                        //         ..._subordinates.map(
+                        //           (sub) => DropdownMenuItem<int>(
+                        //             value: sub['id'] as int,
+                        //             child: Text("${sub['name']} (Subordinate)"),
+                        //           ),
+                        //         ),
+                        //       ],
+                        //       onChanged: _fetchDoctorsForContext,
+                        //     ),
+                        //   ),
+                        // ),
+                        child: Builder(
+                          builder: (_) {
+                            final selectedSub = _selectedContextUserId == null
+                                ? null
+                                : _subordinates.firstWhere(
+                                    (s) =>
+                                        s['id']?.toString() ==
+                                        _selectedContextUserId?.toString(),
+                                    orElse: () => null,
+                                  );
+                            final label = _selectedContextUserId == null
+                                ? 'Myself (My Territory)'
+                                : '${SubordinateSearchSheet.extractName(selectedSub)} (Subordinate)';
+
+                            return SubordinatePickerField(
+                              label: label,
+                              hasSelection: true,
+                              primaryColor: _primaryColor,
+                              backgroundColor: Colors.grey.shade50,
+                              borderRadius: 8,
+                              onTap: () => SubordinateSearchSheet.show<dynamic>(
+                                context,
+                                items: _subordinates,
+                                nameOf: (s) =>
+                                    SubordinateSearchSheet.extractName(s),
+                                subtitleOf: (s) =>
+                                    SubordinateSearchSheet.extractSubtitle(s),
+                                searchTokensOf: (s) =>
+                                    SubordinateSearchSheet.extractSearchTokens(s),
+                                imageUrlOf: (s) =>
+                                    SubordinateSearchSheet.extractPhoto(s),
+                                isSelected: (s) =>
+                                    _selectedContextUserId != null &&
+                                    s['id']?.toString() ==
+                                        _selectedContextUserId?.toString(),
+                                primaryColor: _primaryColor,
+                                title: 'Select Territory / User',
+                                includeTopOption: true,
+                                topOptionTitle: 'Myself (My Territory)',
+                                topOptionSubtitle: 'My Assigned Doctors',
+                                isTopOptionSelected:
+                                    _selectedContextUserId == null,
+                                onSelectTopOption: () =>
+                                    _fetchDoctorsForContext(null),
+                                onSelect: (sub) {
+                                  if (sub == null) {
+                                    _fetchDoctorsForContext(null);
+                                    return;
+                                  }
+                                  final id =
+                                      int.tryParse(sub['id']?.toString() ?? '');
+                                  _fetchDoctorsForContext(id);
+                                },
                               ),
-                              ..._subordinates.map(
-                                (sub) => DropdownMenuItem<int>(
-                                  value: sub['id'] as int,
-                                  child: Text("${sub['name']} (Subordinate)"),
-                                ),
-                              ),
-                            ],
-                            onChanged: _fetchDoctorsForContext,
-                          ),
+                            );
+                          },
                         ),
                       ),
 

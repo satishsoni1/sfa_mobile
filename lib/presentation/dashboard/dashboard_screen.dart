@@ -1690,11 +1690,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
           ),
           const SizedBox(height: 16),
-          _buildDrawerItem(
-            icon: Icons.install_mobile,
-            title: "Install App",
-            onTap: _showInstallInstructions,
-          ),
+          // Commented Install App option in sidebar as requested:
+          // _buildDrawerItem(
+          //   icon: Icons.install_mobile,
+          //   title: "Install App",
+          //   onTap: _showInstallInstructions,
+          // ),
           _buildDrawerItem(
             icon: Icons.support_agent,
             title: "Help & Support",

@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import '../../core/constants/app_colors.dart';
 import '../../data/services/api_service.dart';
+import '../widgets/subordinate_search_sheet.dart';
 import 'tour_plan_review_screen.dart';
 
 // ---------------------------------------------------------------------------
@@ -405,39 +406,81 @@ class _RouteTourPlanScreenState extends State<RouteTourPlanScreen> {
           ),
           if (_subordinates.isNotEmpty) ...[
             const SizedBox(height: 8),
-            DropdownButtonHideUnderline(
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 12, vertical: 6),
-                decoration: BoxDecoration(
-                  border: Border.all(color: Colors.grey.shade300),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: DropdownButton<dynamic>(
-                  value: _selectedSubordinate,
-                  isExpanded: true,
-                  hint: Text('View: My Own Plan',
-                      style: GoogleFonts.poppins(
-                          fontSize: 13,
-                          color: Colors.grey.shade700)),
-                  icon: const Icon(Icons.arrow_drop_down),
-                  items: [
-                    DropdownMenuItem<dynamic>(
-                      value: null,
-                      child: Text('My Own Plan',
-                          style: GoogleFonts.poppins(fontSize: 13)),
-                    ),
-                    ..._subordinates.map((s) => DropdownMenuItem<dynamic>(
-                          value: s,
-                          child: Text(s['name']?.toString() ?? 'Unknown',
-                              style: GoogleFonts.poppins(fontSize: 13)),
-                        )),
-                  ],
-                  onChanged: (val) {
-                    setState(() => _selectedSubordinate = val);
-                    _fetchMonthlyPlans();
-                  },
-                ),
+            // Original plain DropdownButton replaced with searchable SubordinateSearchSheet:
+            // DropdownButtonHideUnderline(
+            //   child: Container(
+            //     padding: const EdgeInsets.symmetric(
+            //         horizontal: 12, vertical: 6),
+            //     decoration: BoxDecoration(
+            //       border: Border.all(color: Colors.grey.shade300),
+            //       borderRadius: BorderRadius.circular(8),
+            //     ),
+            //     child: DropdownButton<dynamic>(
+            //       value: _selectedSubordinate,
+            //       isExpanded: true,
+            //       hint: Text('View: My Own Plan',
+            //           style: GoogleFonts.poppins(
+            //               fontSize: 13,
+            //               color: Colors.grey.shade700)),
+            //       icon: const Icon(Icons.arrow_drop_down),
+            //       items: [
+            //         DropdownMenuItem<dynamic>(
+            //           value: null,
+            //           child: Text('My Own Plan',
+            //               style: GoogleFonts.poppins(fontSize: 13)),
+            //         ),
+            //         ..._subordinates.map((s) => DropdownMenuItem<dynamic>(
+            //               value: s,
+            //               child: Text(s['name']?.toString() ?? 'Unknown',
+            //                   style: GoogleFonts.poppins(fontSize: 13)),
+            //             )),
+            //       ],
+            //       onChanged: (val) {
+            //         setState(() => _selectedSubordinate = val);
+            //         _fetchMonthlyPlans();
+            //       },
+            //     ),
+            //   ),
+            // ),
+            SubordinatePickerField(
+              label: _selectedSubordinate == null
+                  ? 'View: My Own Plan'
+                  : SubordinateSearchSheet.extractName(_selectedSubordinate),
+              hasSelection: _selectedSubordinate != null,
+              primaryColor: _primary,
+              borderRadius: 8,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              fontSize: 13,
+              onTap: () => SubordinateSearchSheet.show<dynamic>(
+                context,
+                items: _subordinates,
+                nameOf: (s) => SubordinateSearchSheet.extractName(s),
+                subtitleOf: (s) => SubordinateSearchSheet.extractSubtitle(s),
+                searchTokensOf: (s) =>
+                    SubordinateSearchSheet.extractSearchTokens(s),
+                imageUrlOf: (s) => SubordinateSearchSheet.extractPhoto(s),
+                hasPlanOf: (s) => SubordinateSearchSheet.extractHasPlan(s),
+                statusLabelOf: (s) =>
+                    SubordinateSearchSheet.extractPlanStatus(s),
+                isSelected: (s) =>
+                    _selectedSubordinate != null &&
+                    _selectedSubordinate['id']?.toString() ==
+                        s['id']?.toString(),
+                primaryColor: _primary,
+                title: 'Select Team Member',
+                headerSubtitle: 'View or manage monthly tour plan',
+                includeTopOption: true,
+                topOptionTitle: 'My Own Plan',
+                topOptionSubtitle: 'My Territory',
+                isTopOptionSelected: _selectedSubordinate == null,
+                onSelectTopOption: () {
+                  setState(() => _selectedSubordinate = null);
+                  _fetchMonthlyPlans();
+                },
+                onSelect: (val) {
+                  setState(() => _selectedSubordinate = val);
+                  _fetchMonthlyPlans();
+                },
               ),
             ),
           ],
@@ -856,10 +899,12 @@ class _DayCard extends StatelessWidget {
                   primaryColor: primaryColor,
                   displayBuilder: (item) {
                     final name = item['name']?.toString() ?? 'Unknown';
-                    final drCount = item['dr_count'];
-                    if (drCount != null) {
-                      return '$name (Tagged doctor\'s: $drCount)';
-                    }
+                    // Commented duplicate Tagged doctor's count next to route name;
+                    // _showMultiSelectSheet already displays it below the route name in subtitle.
+                    // final drCount = item['dr_count'];
+                    // if (drCount != null) {
+                    //   return '$name (Tagged doctor\'s: $drCount)';
+                    // }
                     return name;
                   },
                   onConfirm: (sel) {

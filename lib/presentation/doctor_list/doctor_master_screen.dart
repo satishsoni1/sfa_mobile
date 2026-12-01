@@ -8,6 +8,7 @@ import '../../data/models/doctor.dart';
 // Screens
 import 'add_doctor_screen.dart';
 import 'doctor_history_screen.dart';
+import '../widgets/subordinate_search_sheet.dart';
 
 class DoctorMasterScreen extends StatefulWidget {
   const DoctorMasterScreen({super.key});
@@ -158,16 +159,36 @@ class _DoctorMasterScreenState extends State<DoctorMasterScreen> {
   }
 
   void _showSubordinatePicker() {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (ctx) => _SubordinateSearchSheet(
-        subordinates: _subordinates,
-        selectedSubordinate: _selectedSubordinate,
-        primaryColor: _primaryColor,
-        onSelect: _onSubordinateChanged,
-      ),
+    // Original inline _SubordinateSearchSheet replaced with reusable SubordinateSearchSheet:
+    // showModalBottomSheet(
+    //   context: context,
+    //   backgroundColor: Colors.transparent,
+    //   isScrollControlled: true,
+    //   builder: (ctx) => _SubordinateSearchSheet(
+    //     subordinates: _subordinates,
+    //     selectedSubordinate: _selectedSubordinate,
+    //     primaryColor: _primaryColor,
+    //     onSelect: _onSubordinateChanged,
+    //   ),
+    // );
+    SubordinateSearchSheet.show<dynamic>(
+      context,
+      items: _subordinates,
+      nameOf: (s) => SubordinateSearchSheet.extractName(s),
+      subtitleOf: (s) => SubordinateSearchSheet.extractSubtitle(s),
+      searchTokensOf: (s) => SubordinateSearchSheet.extractSearchTokens(s),
+      imageUrlOf: (s) => SubordinateSearchSheet.extractPhoto(s),
+      isSelected: (s) =>
+          _selectedSubordinate != null &&
+          _selectedSubordinate['id']?.toString() == s['id']?.toString(),
+      primaryColor: _primaryColor,
+      title: 'Select Team Member',
+      includeTopOption: true,
+      topOptionTitle: 'Myself',
+      topOptionSubtitle: 'My Territory',
+      isTopOptionSelected: _selectedSubordinate == null,
+      onSelectTopOption: () => _onSubordinateChanged(null),
+      onSelect: (sub) => _onSubordinateChanged(sub),
     );
   }
 
@@ -603,6 +624,7 @@ class _DoctorMasterScreenState extends State<DoctorMasterScreen> {
 // CUSTOM SUBORDINATE SEARCH BOTTOM SHEET
 // =========================================================================
 
+/* Moved to reusable SubordinateSearchSheet in lib/presentation/widgets/subordinate_search_sheet.dart
 class _SubordinateSearchSheet extends StatefulWidget {
   final List<dynamic> subordinates;
   final dynamic selectedSubordinate;
@@ -793,3 +815,4 @@ class _SubordinateSearchSheetState extends State<_SubordinateSearchSheet> {
     );
   }
 }
+*/

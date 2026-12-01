@@ -7,6 +7,7 @@ import '../../data/models/doctor.dart';
 import '../reporting/reporting_screen.dart';
 import '../doctor_list/add_doctor_screen.dart';
 import '../doctor_list/doctor_history_screen.dart';
+import '../widgets/subordinate_search_sheet.dart';
 
 class TeamTerritoryScreen extends StatefulWidget {
   const TeamTerritoryScreen({super.key});
@@ -89,17 +90,35 @@ class _TeamTerritoryScreenState extends State<TeamTerritoryScreen> {
 
   // --- LOGIC: BOTTOM SHEET ---
   void _showSubordinatePicker() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) => _SubordinateSearchSheet(
-        allSubordinates: _allSubordinates,
-        selectedMr: _selectedMr,
-        onSelect: (mr) {
-          _onMrSelected(mr);
-        },
-      ),
+    // Original inline _SubordinateSearchSheet replaced with reusable SubordinateSearchSheet:
+    // showModalBottomSheet(
+    //   context: context,
+    //   isScrollControlled: true,
+    //   backgroundColor: Colors.transparent,
+    //   builder: (context) => _SubordinateSearchSheet(
+    //     allSubordinates: _allSubordinates,
+    //     selectedMr: _selectedMr,
+    //     onSelect: (mr) {
+    //       _onMrSelected(mr);
+    //     },
+    //   ),
+    // );
+    SubordinateSearchSheet.show<dynamic>(
+      context,
+      items: _allSubordinates,
+      nameOf: (s) => SubordinateSearchSheet.extractName(s),
+      subtitleOf: (s) => SubordinateSearchSheet.extractSubtitle(s),
+      searchTokensOf: (s) => SubordinateSearchSheet.extractSearchTokens(s),
+      imageUrlOf: (s) => SubordinateSearchSheet.extractPhoto(s),
+      isSelected: (s) =>
+          _selectedMr != null &&
+          _selectedMr['id']?.toString() == s['id']?.toString(),
+      primaryColor: const Color(0xFF4A148C),
+      title: 'Select Subordinate',
+      emptyText: 'No subordinates found',
+      onSelect: (mr) {
+        if (mr != null) _onMrSelected(mr);
+      },
     );
   }
 
@@ -494,6 +513,7 @@ class _TeamTerritoryScreenState extends State<TeamTerritoryScreen> {
 // CUSTOM SUBORDINATE SEARCH BOTTOM SHEET
 // =========================================================================
 
+/* Moved to reusable SubordinateSearchSheet in lib/presentation/widgets/subordinate_search_sheet.dart
 class _SubordinateSearchSheet extends StatefulWidget {
   final List<dynamic> allSubordinates;
   final dynamic selectedMr;
@@ -658,3 +678,4 @@ class _SubordinateSearchSheetState extends State<_SubordinateSearchSheet> {
     );
   }
 }
+*/

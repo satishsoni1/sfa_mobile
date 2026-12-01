@@ -7,6 +7,7 @@ import '../../data/services/api_service.dart';
 import '../../data/models/tour_plan.dart';
 import '../../data/models/doctor.dart';
 import 'create_tour_plan_screen.dart';
+import '../widgets/subordinate_search_sheet.dart';
 
 class TourPlanScreen extends StatefulWidget {
   const TourPlanScreen({super.key});
@@ -1209,6 +1210,33 @@ class _TourPlanScreenState extends State<TourPlanScreen> {
   }
 
   void _showSubordinatePicker() {
+    SubordinateSearchSheet.show<dynamic>(
+      context,
+      items: _subordinates,
+      nameOf: (s) => SubordinateSearchSheet.extractName(s),
+      subtitleOf: (s) => SubordinateSearchSheet.extractSubtitle(s),
+      searchTokensOf: (s) => SubordinateSearchSheet.extractSearchTokens(s),
+      imageUrlOf: (s) => SubordinateSearchSheet.extractPhoto(s),
+      hasPlanOf: (s) => SubordinateSearchSheet.extractHasPlan(s),
+      statusLabelOf: (s) => SubordinateSearchSheet.extractPlanStatus(s),
+      isSelected: (s) =>
+          _selectedSubordinate != null &&
+          _selectedSubordinate['id']?.toString() == s['id']?.toString(),
+      primaryColor: _primaryColor,
+      approvedColor: _approvedColor,
+      pendingColor: _pendingColor,
+      rejectedColor: _rejectedColor,
+      title: 'Select Team Member',
+      includeTopOption: true,
+      topOptionTitle: 'Myself',
+      topOptionSubtitle: 'My Territory',
+      isTopOptionSelected: _selectedSubordinate == null,
+      onSelectTopOption: () => _onSubordinateChanged(null),
+      onSelect: (sub) => _onSubordinateChanged(sub),
+    );
+  }
+  /* Original non-searchable _showSubordinatePicker & _buildSubordinateTile:
+  void _showSubordinatePicker() {
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
@@ -1369,4 +1397,5 @@ class _TourPlanScreenState extends State<TourPlanScreen> {
       ),
     );
   }
+  */
 }

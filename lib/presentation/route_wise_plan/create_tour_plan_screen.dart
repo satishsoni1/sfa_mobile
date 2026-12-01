@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import '../../data/services/api_service.dart';
+import '../widgets/subordinate_search_sheet.dart';
 
 class CreateRouteTourPlanScreen extends StatefulWidget {
   final DateTime date;
@@ -175,23 +176,50 @@ class _CreateRouteTourPlanScreenState extends State<CreateRouteTourPlanScreen> {
   }
 
   void _showSubordinatePicker() {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (ctx) => _SubordinateSearchSheet(
-        subordinates: _subordinates,
-        selectedSubordinate: _selectedSubordinate,
-        primaryColor: _primaryColor,
-        onSelect: (sub) {
-          setState(() {
-            _selectedSubordinate = sub;
-            _selectedWorkingWithId = sub?['id']?.toString();
-            _selectedAreas.clear(); // Clear areas when switching territory
-          });
-          _loadAreasForUser(); // Fetch areas for the newly selected person
-        },
-      ),
+    // Original inline _SubordinateSearchSheet call replaced with reusable SubordinateSearchSheet:
+    // showModalBottomSheet(
+    //   context: context,
+    //   backgroundColor: Colors.transparent,
+    //   isScrollControlled: true,
+    //   builder: (ctx) => _SubordinateSearchSheet(
+    //     subordinates: _subordinates,
+    //     selectedSubordinate: _selectedSubordinate,
+    //     primaryColor: _primaryColor,
+    //     onSelect: (sub) {
+    //       setState(() {
+    //         _selectedSubordinate = sub;
+    //         _selectedWorkingWithId = sub?['id']?.toString();
+    //         _selectedAreas.clear(); // Clear areas when switching territory
+    //       });
+    //       _loadAreasForUser(); // Fetch areas for the newly selected person
+    //     },
+    //   ),
+    // );
+    SubordinateSearchSheet.show<dynamic>(
+      context,
+      items: _subordinates,
+      nameOf: (s) => SubordinateSearchSheet.extractName(s),
+      subtitleOf: (s) => SubordinateSearchSheet.extractSubtitle(s),
+      searchTokensOf: (s) => SubordinateSearchSheet.extractSearchTokens(s),
+      imageUrlOf: (s) => SubordinateSearchSheet.extractPhoto(s),
+      isSelected: (s) =>
+          _selectedSubordinate != null &&
+          _selectedSubordinate['id']?.toString() == s['id']?.toString(),
+      primaryColor: _primaryColor,
+      title: 'Select Territory',
+      headerSubtitle: 'Choose a subordinate to plan or work together',
+      includeTopOption: true,
+      topOptionTitle: 'Self',
+      topOptionSubtitle: 'My Own Territory',
+      isTopOptionSelected: _selectedSubordinate == null,
+      onSelect: (sub) {
+        setState(() {
+          _selectedSubordinate = sub;
+          _selectedWorkingWithId = sub?['id']?.toString();
+          _selectedAreas.clear(); // Clear areas when switching territory
+        });
+        _loadAreasForUser(); // Fetch areas for the newly selected person
+      },
     );
   }
 
@@ -562,6 +590,7 @@ class _CreateRouteTourPlanScreenState extends State<CreateRouteTourPlanScreen> {
 // CUSTOM SUBORDINATE SEARCH BOTTOM SHEET
 // =========================================================================
 
+/* Moved to reusable SubordinateSearchSheet in lib/presentation/widgets/subordinate_search_sheet.dart
 class _SubordinateSearchSheet extends StatefulWidget {
   final List<dynamic> subordinates;
   final dynamic selectedSubordinate;
@@ -713,3 +742,4 @@ class _SubordinateSearchSheetState extends State<_SubordinateSearchSheet> {
     );
   }
 }
+*/

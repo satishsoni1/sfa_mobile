@@ -7,6 +7,7 @@ import '../../providers/report_provider.dart';
 import '../../data/services/api_service.dart';
 import '../../data/models/tour_plan.dart';
 import '../../data/models/chemist.dart';
+import '../widgets/subordinate_search_sheet.dart';
 
 import '../reporting/chemist_reporting_screen.dart';
 import 'add_chemist_screen.dart';
@@ -273,37 +274,40 @@ class _ChemistListScreenState extends State<ChemistListScreen> {
   // --- WIDGETS ---
 
   Widget _buildSubordinateFilter() {
-    return InkWell(
+    return SubordinatePickerField(
+      label: _selectedSubordinate == null
+          ? "My Territory (Self)"
+          : SubordinateSearchSheet.extractName(_selectedSubordinate),
+      hasSelection: true,
+      onDarkBackground: true,
+      trailingIcon: Icons.arrow_drop_down_circle,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       onTap: _showSubordinatePicker,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-        decoration: BoxDecoration(
-          color: Colors.white.withOpacity(0.15),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: Colors.white24),
-        ),
-        child: Row(
-          children: [
-            const Icon(Icons.person_search, color: Colors.white, size: 20),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                _selectedSubordinate?['name'] ?? "My Territory (Self)",
-                style: GoogleFonts.poppins(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w500,
-                  fontSize: 14,
-                ),
-              ),
-            ),
-            const Icon(Icons.arrow_drop_down_circle, color: Colors.white70),
-          ],
-        ),
-      ),
     );
   }
 
+  void _showSubordinatePicker() {
+    SubordinateSearchSheet.show<dynamic>(
+      context,
+      items: _subordinates,
+      nameOf: (s) => SubordinateSearchSheet.extractName(s),
+      subtitleOf: (s) => SubordinateSearchSheet.extractSubtitle(s),
+      searchTokensOf: (s) => SubordinateSearchSheet.extractSearchTokens(s),
+      imageUrlOf: (s) => SubordinateSearchSheet.extractPhoto(s),
+      isSelected: (s) =>
+          _selectedSubordinate != null &&
+          _selectedSubordinate['id']?.toString() == s['id']?.toString(),
+      primaryColor: _primaryColor,
+      title: 'Select Territory',
+      includeTopOption: true,
+      topOptionTitle: 'My Territory (Self)',
+      topOptionSubtitle: 'My Assigned Chemists',
+      isTopOptionSelected: _selectedSubordinate == null,
+      onSelectTopOption: () => _onSubordinateChanged(null),
+      onSelect: (sub) => _onSubordinateChanged(sub),
+    );
+  }
+  /* Original non-searchable _showSubordinatePicker:
   void _showSubordinatePicker() {
     showModalBottomSheet(
       context: context,
@@ -410,6 +414,7 @@ class _ChemistListScreenState extends State<ChemistListScreen> {
       ),
     );
   }
+  */
 
   Widget _buildProgressCard(int done, int total) {
     double progress = total == 0 ? 0 : done / total;

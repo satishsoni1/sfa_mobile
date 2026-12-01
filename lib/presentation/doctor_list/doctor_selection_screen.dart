@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 
 // Services & Models (Adjust these imports to match your project structure)
 import '../../data/services/api_service.dart';
+import '../widgets/subordinate_search_sheet.dart';
 
 class DoctorSelectionScreen extends StatefulWidget {
   final String division; // e.g., 'Z Force 1', 'Z Force 2', 'Z Force 1 KTP'
@@ -339,16 +340,36 @@ String? _getMatchedSpecialityKey(String docSpec) {
   }
 
   void _showSubordinatePicker() {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      isScrollControlled: true,
-      builder: (ctx) => _SubordinateSearchSheet(
-        subordinates: _subordinates,
-        selectedSubordinate: _selectedSubordinate,
-        primaryColor: _primaryColor,
-        onSelect: _onSubordinateChanged,
-      ),
+    // Original inline _SubordinateSearchSheet replaced with reusable SubordinateSearchSheet:
+    // showModalBottomSheet(
+    //   context: context,
+    //   backgroundColor: Colors.transparent,
+    //   isScrollControlled: true,
+    //   builder: (ctx) => _SubordinateSearchSheet(
+    //     subordinates: _subordinates,
+    //     selectedSubordinate: _selectedSubordinate,
+    //     primaryColor: _primaryColor,
+    //     onSelect: _onSubordinateChanged,
+    //   ),
+    // );
+    SubordinateSearchSheet.show<dynamic>(
+      context,
+      items: _subordinates,
+      nameOf: (s) => SubordinateSearchSheet.extractName(s),
+      subtitleOf: (s) => SubordinateSearchSheet.extractSubtitle(s),
+      searchTokensOf: (s) => SubordinateSearchSheet.extractSearchTokens(s),
+      imageUrlOf: (s) => SubordinateSearchSheet.extractPhoto(s),
+      isSelected: (s) =>
+          _selectedSubordinate != null &&
+          _selectedSubordinate['id']?.toString() == s['id']?.toString(),
+      primaryColor: _primaryColor,
+      title: 'Select Team Member',
+      includeTopOption: true,
+      topOptionTitle: 'Myself',
+      topOptionSubtitle: 'My Territory',
+      isTopOptionSelected: _selectedSubordinate == null,
+      onSelectTopOption: () => _onSubordinateChanged(null),
+      onSelect: (sub) => _onSubordinateChanged(sub),
     );
   }
 
@@ -843,6 +864,7 @@ String? _getMatchedSpecialityKey(String docSpec) {
 // CUSTOM SUBORDINATE SEARCH BOTTOM SHEET
 // =========================================================================
 
+/* Moved to reusable SubordinateSearchSheet in lib/presentation/widgets/subordinate_search_sheet.dart
 class _SubordinateSearchSheet extends StatefulWidget {
   final List<dynamic> subordinates;
   final dynamic selectedSubordinate;
@@ -1032,3 +1054,4 @@ class _SubordinateSearchSheetState extends State<_SubordinateSearchSheet> {
     );
   }
 }
+*/

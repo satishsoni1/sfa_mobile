@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:zforce/data/services/api_service.dart';
 import 'package:zforce/presentation/master/view_master_data_screen.dart';
+import '../widgets/subordinate_search_sheet.dart';
 
 class DataUploadScreen extends StatefulWidget {
   final bool isManager; // Pass true if the logged-in user is a manager
@@ -273,18 +274,36 @@ class _DataUploadScreenState extends State<DataUploadScreen> {
 
   // --- Open Searchable Bottom Sheet ---
   void _showSubordinatePicker() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) => _SubordinateSearchSheet(
-        subordinates: _subordinates,
-        onSelect: (String id) {
-          setState(() {
-            _selectedSubordinate = id;
-          });
-        },
-      ),
+    // Original inline _SubordinateSearchSheet replaced with reusable SubordinateSearchSheet:
+    // showModalBottomSheet(
+    //   context: context,
+    //   isScrollControlled: true,
+    //   backgroundColor: Colors.transparent,
+    //   builder: (context) => _SubordinateSearchSheet(
+    //     subordinates: _subordinates,
+    //     onSelect: (String id) {
+    //       setState(() {
+    //         _selectedSubordinate = id;
+    //       });
+    //     },
+    //   ),
+    // );
+    SubordinateSearchSheet.show<Map<String, String>>(
+      context,
+      items: _subordinates,
+      nameOf: (s) => SubordinateSearchSheet.extractName(s),
+      subtitleOf: (s) => SubordinateSearchSheet.extractSubtitle(s),
+      searchTokensOf: (s) => SubordinateSearchSheet.extractSearchTokens(s),
+      imageUrlOf: (s) => SubordinateSearchSheet.extractPhoto(s),
+      isSelected: (s) => s['id'] == _selectedSubordinate,
+      primaryColor: const Color(0xFF4A148C),
+      title: 'Select Subordinate',
+      onSelect: (sub) {
+        if (sub == null) return;
+        setState(() {
+          _selectedSubordinate = sub['id'];
+        });
+      },
     );
   }
 
@@ -697,6 +716,7 @@ class _DataUploadScreenState extends State<DataUploadScreen> {
 // =========================================================================
 // CUSTOM SEARCHABLE BOTTOM SHEET
 // =========================================================================
+/* Moved to reusable SubordinateSearchSheet in lib/presentation/widgets/subordinate_search_sheet.dart
 class _SubordinateSearchSheet extends StatefulWidget {
   final List<Map<String, String>> subordinates;
   final Function(String) onSelect;
@@ -842,3 +862,4 @@ class _SubordinateSearchSheetState extends State<_SubordinateSearchSheet> {
     );
   }
 }
+*/

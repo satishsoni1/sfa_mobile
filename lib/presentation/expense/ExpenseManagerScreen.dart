@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import '../../data/services/api_service.dart';
+import '../widgets/subordinate_search_sheet.dart';
 
 class ExpenseManagerScreen extends StatefulWidget {
   const ExpenseManagerScreen({super.key});
@@ -183,6 +184,30 @@ class _ExpenseManagerScreenState extends State<ExpenseManagerScreen>
     );
   }
 
+  void _showSubordinatePicker() {
+    SubordinateSearchSheet.show<Map<String, String>>(
+      context,
+      items: _subordinates,
+      nameOf: (s) => SubordinateSearchSheet.extractName(s),
+      subtitleOf: (s) => SubordinateSearchSheet.extractSubtitle(s),
+      searchTokensOf: (s) => SubordinateSearchSheet.extractSearchTokens(s),
+      imageUrlOf: (s) => SubordinateSearchSheet.extractPhoto(s),
+      isSelected: (s) => _selectedSub?['id'] == s['id'],
+      primaryColor: const Color(0xFF4A148C),
+      title: 'Select Team Member',
+      onSelect: (val) {
+        if (val == null) return;
+        setState(() {
+          _selectedSub = val;
+          _summary = {};
+          _dailyExpenses = [];
+          _approvalStatus = null;
+        });
+        _loadExpenses();
+      },
+    );
+  }
+
   Widget _buildSubordinatePicker() {
     if (_isLoadingSubs) {
       return const Center(
@@ -190,37 +215,45 @@ class _ExpenseManagerScreenState extends State<ExpenseManagerScreen>
               height: 44,
               child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2)));
     }
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.15),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: DropdownButton<Map<String, String>>(
-        value: _selectedSub,
-        isExpanded: true,
-        underline: const SizedBox(),
-        dropdownColor: const Color(0xFF4A148C),
-        icon: const Icon(Icons.keyboard_arrow_down, color: Colors.white),
-        hint: const Text('Select team member',
-            style: TextStyle(color: Colors.white70, fontSize: 14)),
-        items: _subordinates
-            .map((s) => DropdownMenuItem(
-                  value: s,
-                  child: Text(s['name'] ?? '',
-                      style: const TextStyle(color: Colors.white, fontSize: 14)),
-                ))
-            .toList(),
-        onChanged: (val) {
-          setState(() {
-            _selectedSub = val;
-            _summary = {};
-            _dailyExpenses = [];
-            _approvalStatus = null;
-          });
-          _loadExpenses();
-        },
-      ),
+    // Original plain DropdownButton replaced with searchable SubordinateSearchSheet:
+    // return Container(
+    //   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+    //   decoration: BoxDecoration(
+    //     color: Colors.white.withValues(alpha: 0.15),
+    //     borderRadius: BorderRadius.circular(12),
+    //   ),
+    //   child: DropdownButton<Map<String, String>>(
+    //     value: _selectedSub,
+    //     isExpanded: true,
+    //     underline: const SizedBox(),
+    //     dropdownColor: const Color(0xFF4A148C),
+    //     icon: const Icon(Icons.keyboard_arrow_down, color: Colors.white),
+    //     hint: const Text('Select team member',
+    //         style: TextStyle(color: Colors.white70, fontSize: 14)),
+    //     items: _subordinates
+    //         .map((s) => DropdownMenuItem(
+    //               value: s,
+    //               child: Text(s['name'] ?? '',
+    //                   style: const TextStyle(color: Colors.white, fontSize: 14)),
+    //             ))
+    //         .toList(),
+    //     onChanged: (val) {
+    //       setState(() {
+    //         _selectedSub = val;
+    //         _summary = {};
+    //         _dailyExpenses = [];
+    //         _approvalStatus = null;
+    //       });
+    //       _loadExpenses();
+    //     },
+    //   ),
+    // );
+    return SubordinatePickerField(
+      label: _selectedSub?['name'] ?? 'Select team member',
+      hasSelection: _selectedSub != null,
+      onDarkBackground: true,
+      primaryColor: const Color(0xFF4A148C),
+      onTap: _showSubordinatePicker,
     );
   }
 

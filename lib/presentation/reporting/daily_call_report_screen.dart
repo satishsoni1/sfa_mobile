@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import '../../data/services/api_service.dart';
+import '../widgets/subordinate_search_sheet.dart';
 
 class CallReportScreen extends StatefulWidget {
   const CallReportScreen({super.key});
@@ -93,18 +94,44 @@ class _CallReportScreenState extends State<CallReportScreen> {
 
   // 3. Open Searchable Bottom Sheet
   void _showSubordinatePicker() {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) => _SubordinateSearchSheet(
-        hierarchy: _hierarchy,
-        selectedSub: _selectedSub,
-        onSelect: (sub) {
-          setState(() => _selectedSub = sub);
-          _fetchReportData();
-        },
-      ),
+    // Original inline _SubordinateSearchSheet replaced with reusable SubordinateSearchSheet:
+    // showModalBottomSheet(
+    //   context: context,
+    //   isScrollControlled: true,
+    //   backgroundColor: Colors.transparent,
+    //   builder: (context) => _SubordinateSearchSheet(
+    //     hierarchy: _hierarchy,
+    //     selectedSub: _selectedSub,
+    //     onSelect: (sub) {
+    //       setState(() => _selectedSub = sub);
+    //       _fetchReportData();
+    //     },
+    //   ),
+    // );
+    SubordinateSearchSheet.show<dynamic>(
+      context,
+      items: _hierarchy,
+      nameOf: (s) => SubordinateSearchSheet.extractName(s),
+      subtitleOf: (s) => SubordinateSearchSheet.extractSubtitle(s),
+      searchTokensOf: (s) => SubordinateSearchSheet.extractSearchTokens(s),
+      imageUrlOf: (s) => SubordinateSearchSheet.extractPhoto(s),
+      isSelected: (s) =>
+          _selectedSub != null &&
+          _selectedSub['id']?.toString() == s['id']?.toString(),
+      primaryColor: _primaryColor,
+      title: 'Select Reporting User',
+      includeTopOption: true,
+      topOptionTitle: 'Myself (Default)',
+      topOptionSubtitle: 'My Territory',
+      isTopOptionSelected: _selectedSub == null,
+      onSelectTopOption: () {
+        setState(() => _selectedSub = null);
+        _fetchReportData();
+      },
+      onSelect: (sub) {
+        setState(() => _selectedSub = sub);
+        _fetchReportData();
+      },
     );
   }
 
@@ -664,6 +691,7 @@ class _CallReportScreenState extends State<CallReportScreen> {
 // CUSTOM SUBORDINATE SEARCH BOTTOM SHEET
 // =========================================================================
 
+/* Moved to reusable SubordinateSearchSheet in lib/presentation/widgets/subordinate_search_sheet.dart
 class _SubordinateSearchSheet extends StatefulWidget {
   final List<dynamic> hierarchy;
   final dynamic selectedSub;
@@ -807,3 +835,4 @@ class _SubordinateSearchSheetState extends State<_SubordinateSearchSheet> {
     );
   }
 }
+*/

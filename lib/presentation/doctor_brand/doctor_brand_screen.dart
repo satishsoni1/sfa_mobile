@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import '../../data/services/api_service.dart';
+import '../widgets/subordinate_search_sheet.dart';
 import 'brand_doctor_screen.dart';
 
 class DoctorBrandScreen extends StatefulWidget {
@@ -926,31 +927,75 @@ class _DoctorBrandScreenState extends State<DoctorBrandScreen>
     );
   }
 
+  void _showSubordinatePicker() {
+    final selectedSub = _subordinates.firstWhere(
+      (s) => (int.tryParse(s['id']?.toString() ?? '0') ?? 0) == _selectedSubId,
+      orElse: () => null,
+    );
+    SubordinateSearchSheet.show<dynamic>(
+      context,
+      items: _subordinates,
+      nameOf: (s) => SubordinateSearchSheet.extractName(s),
+      subtitleOf: (s) => SubordinateSearchSheet.extractSubtitle(s),
+      searchTokensOf: (s) => SubordinateSearchSheet.extractSearchTokens(s),
+      imageUrlOf: (s) => SubordinateSearchSheet.extractPhoto(s),
+      isSelected: (s) =>
+          selectedSub != null &&
+          s['id']?.toString() == selectedSub['id']?.toString(),
+      primaryColor: _purple,
+      title: 'Select Team Member',
+      onSelect: (s) {
+        if (s == null) return;
+        final id = int.tryParse(s['id']?.toString() ?? '0') ?? 0;
+        if (id == 0) return;
+        setState(() => _selectedSubId = id);
+        _loadTeamBrands(id);
+      },
+    );
+  }
+
   Widget _buildSubordinatePicker() {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey.shade200),
-      ),
-      child: DropdownButtonHideUnderline(
-        child: DropdownButton<int>(
-          value: _selectedSubId,
-          hint: const Text('Select team member'),
-          isExpanded: true,
-          items: _subordinates.map((s) {
-            final id = int.tryParse(s['id']?.toString() ?? '0') ?? 0;
-            final name = s['name']?.toString() ?? 'Unknown';
-            return DropdownMenuItem(value: id, child: Text(name));
-          }).toList(),
-          onChanged: (id) {
-            if (id == null) return;
-            setState(() => _selectedSubId = id);
-            _loadTeamBrands(id);
-          },
-        ),
-      ),
+    final selectedSub = _subordinates.firstWhere(
+      (s) => (int.tryParse(s['id']?.toString() ?? '0') ?? 0) == _selectedSubId,
+      orElse: () => null,
+    );
+    final selectedName = selectedSub != null
+        ? SubordinateSearchSheet.extractName(selectedSub)
+        : 'Select team member';
+
+    // Original plain DropdownButton replaced with searchable SubordinateSearchSheet:
+    // return Container(
+    //   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+    //   decoration: BoxDecoration(
+    //     color: Colors.white,
+    //     borderRadius: BorderRadius.circular(12),
+    //     border: Border.all(color: Colors.grey.shade200),
+    //   ),
+    //   child: DropdownButtonHideUnderline(
+    //     child: DropdownButton<int>(
+    //       value: _selectedSubId,
+    //       hint: const Text('Select team member'),
+    //       isExpanded: true,
+    //       items: _subordinates.map((s) {
+    //         final id = int.tryParse(s['id']?.toString() ?? '0') ?? 0;
+    //         final name = s['name']?.toString() ?? 'Unknown';
+    //         return DropdownMenuItem(value: id, child: Text(name));
+    //       }).toList(),
+    //       onChanged: (id) {
+    //         if (id == null) return;
+    //         setState(() => _selectedSubId = id);
+    //         _loadTeamBrands(id);
+    //       },
+    //     ),
+    //   ),
+    // );
+    return SubordinatePickerField(
+      label: selectedName,
+      hasSelection: selectedSub != null,
+      primaryColor: _purple,
+      borderRadius: 12,
+      borderColor: Colors.grey.shade200,
+      onTap: _showSubordinatePicker,
     );
   }
 

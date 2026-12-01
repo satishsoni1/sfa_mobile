@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:zforce/core/constants/app_colors.dart';
 import 'package:zforce/data/models/attendance_models.dart';
 import 'package:zforce/data/services/api_service.dart';
+import '../widgets/subordinate_search_sheet.dart';
 
 class AttendanceReportScreen extends StatefulWidget {
   const AttendanceReportScreen({super.key});
@@ -158,7 +159,37 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen> {
     );
   }
 
+  void _showEmployeePicker() {
+    SubordinateSearchSheet.show<_AttendanceTeamMember>(
+      context,
+      items: _teamMembers,
+      nameOf: (m) => m.displayName,
+      subtitleOf: (m) {
+        final parts = [m.designation, m.headQtr]
+            .where((s) => s.trim().isNotEmpty)
+            .toList();
+        return parts.isEmpty ? 'Team Member' : parts.join(' • ');
+      },
+      searchTokensOf: (m) =>
+          '${m.name} ${m.designation} ${m.headQtr} ${m.employeeCode}',
+      isSelected: (m) => m.employeeId == _selectedEmployeeId,
+      primaryColor: AppColors.primary,
+      title: 'Select Team Member',
+      onSelect: (member) {
+        if (member == null) return;
+        _selectEmployee(member.employeeId);
+      },
+    );
+  }
+
   Widget _buildFiltersCard() {
+    final selectedMember = _teamMembers
+        .cast<_AttendanceTeamMember?>()
+        .firstWhere(
+          (m) => m?.employeeId == _selectedEmployeeId,
+          orElse: () => null,
+        );
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -183,32 +214,40 @@ class _AttendanceReportScreenState extends State<AttendanceReportScreen> {
             ),
           ),
           const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF7F9FB),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.grey.shade300),
-            ),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<String>(
-                value: _selectedEmployeeId.isEmpty ? null : _selectedEmployeeId,
-                isExpanded: true,
-                items: _teamMembers.map((member) {
-                    return DropdownMenuItem<String>(
-                      value: member.employeeId,
-                      child: Text(
-                        member.name,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    );
-                  }).toList(),
-                onChanged: (value) {
-                  if (value == null) return;
-                  _selectEmployee(value);
-                },
-              ),
-            ),
+          // Original plain DropdownButton replaced with searchable SubordinateSearchSheet:
+          // Container(
+          //   padding: const EdgeInsets.symmetric(horizontal: 12),
+          //   decoration: BoxDecoration(
+          //     color: const Color(0xFFF7F9FB),
+          //     borderRadius: BorderRadius.circular(12),
+          //     border: Border.all(color: Colors.grey.shade300),
+          //   ),
+          //   child: DropdownButtonHideUnderline(
+          //     child: DropdownButton<String>(
+          //       value: _selectedEmployeeId.isEmpty ? null : _selectedEmployeeId,
+          //       isExpanded: true,
+          //       items: _teamMembers.map((member) {
+          //           return DropdownMenuItem<String>(
+          //             value: member.employeeId,
+          //             child: Text(
+          //               member.name,
+          //               overflow: TextOverflow.ellipsis,
+          //             ),
+          //           );
+          //         }).toList(),
+          //       onChanged: (value) {
+          //         if (value == null) return;
+          //         _selectEmployee(value);
+          //       },
+          //     ),
+          //   ),
+          // ),
+          SubordinatePickerField(
+            label: selectedMember?.displayName ?? 'Select team member',
+            hasSelection: selectedMember != null,
+            primaryColor: AppColors.primary,
+            backgroundColor: const Color(0xFFF7F9FB),
+            onTap: _showEmployeePicker,
           ),
           const SizedBox(height: 14),
           Text(
