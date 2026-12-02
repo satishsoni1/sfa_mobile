@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import '../../data/services/api_service.dart';
+import '../../utils/expense_values.dart';
 import 'ExpenseScreen.dart';
 
 class ExpenseCalendarScreen extends StatefulWidget {
@@ -15,6 +16,7 @@ class _ExpenseCalendarScreenState extends State<ExpenseCalendarScreen> {
   DateTime _selectedMonth = DateTime.now();
   bool _isLoading = false;
   bool _isMonthSubmitted = false; // true → block adding new daily expenses
+  bool _isMonthRejected = false;
   Map<String, dynamic> _calendarData = {};
   // keyed by "yyyy-MM-dd" for O(1) lookup
   Map<String, Map<String, dynamic>> _expensesByDate = {};
@@ -35,6 +37,7 @@ class _ExpenseCalendarScreenState extends State<ExpenseCalendarScreen> {
       if (!mounted) return;
       final calData = results[0] as Map<String, dynamic>;
       final summaryData = results[1] as Map<String, dynamic>;
+      final monthState = expenseMonthState(summaryData);
       final expenseList = (summaryData['expenses'] as List? ?? [])
           .cast<Map<String, dynamic>>();
       final byDate = <String, Map<String, dynamic>>{};
@@ -45,7 +48,8 @@ class _ExpenseCalendarScreenState extends State<ExpenseCalendarScreen> {
       setState(() {
         _calendarData       = calData;
         _expensesByDate     = byDate;
-        _isMonthSubmitted   = summaryData['is_already_submitted'] == true;
+        _isMonthSubmitted   = monthState.isSubmitted;
+        _isMonthRejected    = monthState.isRejected;
       });
     } catch (_) {
     } finally {
@@ -101,6 +105,7 @@ class _ExpenseCalendarScreenState extends State<ExpenseCalendarScreen> {
       MaterialPageRoute(
         builder: (_) => ExpenseScreen(
           editData: editData,
+          isRejected: _isMonthRejected,
           initialDate: editData == null ? date : null,
         ),
       ),

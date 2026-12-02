@@ -1,9 +1,13 @@
 import 'dart:convert';
+import 'dart:typed_data';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import '../../data/services/api_service.dart';
+import '../../utils/cors_image.dart';
+import '../../utils/expense_values.dart';
 
 // Per-attachment GST metadata
 class _AttachmentMeta {
@@ -27,8 +31,9 @@ class OtherExpenseItem {
   String type;
   final TextEditingController amountController;
   PlatformFile? bill;
+  String? remoteBillPath;
 
-  OtherExpenseItem({required this.type, String amount = '', this.bill})
+  OtherExpenseItem({required this.type, String amount = '', this.bill, this.remoteBillPath})
       : amountController = TextEditingController(text: amount);
 
   void dispose() => amountController.dispose();
@@ -58,6 +63,9 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
   bool _isLoading = false;
   bool _isSubmitting = false;
   List<PlatformFile> _attachments = [];
+  List<String> _remoteAttachments = [];
+  bool _remoteAttachmentsKnown = false;
+  String? _authToken;
   double _displayTotal = 0.0;
   bool _isLocked = false;
 
@@ -163,6 +171,9 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
     _manualTaController.addListener(_recalculateTotal);
     _loadTaRoutes();
     _fetchCalculation();
+    ApiService().getToken().then((token) {
+      if (mounted) setState(() => _authToken = token);
+    });
   }
 
   /// Restores all saved expense fields into state. Called on init (edit mode)
@@ -170,7 +181,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
   /// config values (hotel_bill_limit etc.) are kept but saved amounts win.
   void _restoreEditData(Map<String, dynamic> d) {
     // _selectedDate already set in initState from expense_date
-    _isLocked = d['is_submitted_for_month'] == 1 && !widget.isRejected;
+    _isLocked = expenseFlag(d['is_submitted_for_month']) && !widget.isRejected;
     _modeOfTravel = (d['mode_of_travel'] ?? 'Bike').toString();
     _remarkController.text = d['remarks'] ?? '';
 
@@ -206,6 +217,8 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
 
     // Direction
     _taDirection = d['ta_direction']?.toString() ?? 'one_way';
+    _nfwTaDirection = _taDirection;
+    _nfwTravelBy = d['nfw_travel_by']?.toString() ?? 'self';
     _isTwoWay    = _taDirection == 'two_way';
 
     // OS return
@@ -258,15 +271,64 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
       _manualTaController.text = _serverTaAmount.toStringAsFixed(2);
     }
 
-    // Restore legacy other_amount as one item (only on first call from initState)
+    // Restore other_items (itemized breakdown from backend)
     if (_otherExpenses.isEmpty) {
-      final legacyOther = _toDouble(d['other_amount']);
-      if (legacyOther > 0) {
-        final item = OtherExpenseItem(
-            type: 'Other', amount: legacyOther.toStringAsFixed(2));
-        item.amountController.addListener(_recalculateTotal);
-        _otherExpenses.add(item);
+      final rawItems = d['other_items'];
+      if (rawItems is List && rawItems.isNotEmpty) {
+        // Backend sends the proper itemized list — restore each row individually
+        for (final row in rawItems) {
+          if (row is! Map) continue;
+          final type   = row['type']?.toString() ?? 'Other';
+          final amount = (row['amount'] ?? '0').toString();
+          final billPath = row['bill_path']?.toString();
+          String? cleanPath;
+          if (billPath != null && billPath.isNotEmpty) {
+            cleanPath = billPath.replaceAll('\\/', '/').replaceAll('"', '').trim();
+          }
+          final item = OtherExpenseItem(type: type, amount: amount, remoteBillPath: cleanPath);
+          item.amountController.addListener(_recalculateTotal);
+          _otherExpenses.add(item);
+        }
+      } else {
+        // Fallback: backend doesn't send other_items yet — show total as one row
+        final legacyOther = _toDouble(d['other_amount']);
+        if (legacyOther > 0) {
+          final item = OtherExpenseItem(
+              type: 'Other', amount: legacyOther.toStringAsFixed(2));
+          item.amountController.addListener(_recalculateTotal);
+          _otherExpenses.add(item);
+        }
       }
+    }
+
+    final savedPaths = expenseAttachmentPaths(d['attachment_path']) ??
+        expenseAttachmentPaths(d['bill_path']);
+    if (savedPaths != null) {
+      _remoteAttachments = savedPaths;
+      _remoteAttachmentsKnown = true;
+    }
+    _restoreSavedAllowances(d);
+  }
+
+  void _restoreSavedAllowances(Map<String, dynamic> data) {
+    if (data.containsKey('pocket_allowance')) {
+      _pocketAllowance = _toDouble(data['pocket_allowance']);
+    }
+    if (data.containsKey('refreshment_allowance')) {
+      _refreshmentAllowance = _toDouble(data['refreshment_allowance']);
+    }
+    if (data.containsKey('food_allowance')) {
+      _foodAllowance = _toDouble(data['food_allowance']);
+    }
+    if (data.containsKey('accommodation')) {
+      _accommodation = _toDouble(data['accommodation']);
+    }
+    _accommodationClaimed = expenseFlag(data['accommodation_claimed']);
+    if (data.containsKey('os_return_amount')) {
+      _osReturnAmount = _toDouble(data['os_return_amount']);
+    }
+    if (data.containsKey('hotel_bill_flag')) {
+      _hotelBillFlag = expenseFlag(data['hotel_bill_flag']);
     }
   }
 
@@ -289,6 +351,11 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
       _otherExpenses.fold(0.0, (sum, e) => sum + e.amount);
 
   void _recalculateTotal() {
+    if (_isLocked && widget.editData != null) {
+      // Match summary/PDF totals using the saved allowance components.
+      setState(() => _displayTotal = expenseComponentTotal(widget.editData!));
+      return;
+    }
     double da = 0, ta = 0;
     double pa = 0;
     double refreshment = 0;
@@ -330,6 +397,18 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
   }
 
   Future<void> _fetchCalculation() async {
+    // Submitted amounts are saved independently of today's DCR and policy rates.
+    if (_isLocked && widget.editData != null) {
+      if (_expenseMode != 'NFW' && _expenseMode != 'TRANSIT') {
+        setState(() {
+          _expenseMode = 'FIELD';
+          _calcData = const {'route': []};
+          _isDaTypeManual = false;
+        });
+      }
+      _recalculateTotal();
+      return;
+    }
     if (_expenseMode == 'NFW' || _expenseMode == 'TRANSIT') {
       _recalculateTotal();
       return;
@@ -381,6 +460,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
             _hotelBillClaimed = d['hotel_bill_claimed'] == 1 || d['hotel_bill_claimed'] == '1';
             _hotelAmount    = _toDouble(d['hotel_amount']);
             _mealAmount     = _toDouble(d['meal_amount']);
+            _restoreSavedAllowances(d);
             // _hotelBillFlag above (line ~329) reflects a freshly re-resolved
             // da_type off today's DCR data, which can disagree with what was
             // actually saved (routes/visits can change after submission).
@@ -448,8 +528,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
               _hotelBillFlag = true;
             }
             _pocketAllowance = _toDouble(widget.editData!['pocket_allowance']);
-            _refreshmentAllowance =
-                _toDouble(widget.editData!['refreshment_allowance']);
+            _restoreSavedAllowances(widget.editData!);
           });
           _recalculateTotal();
           return;
@@ -494,30 +573,21 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
                     const SizedBox(height: 14),
                     _buildFieldTravelSection(),
                     const SizedBox(height: 14),
-                    if (_isDaTypeManual || _bothWaypointsReady) ...[
+                    if (_isLocked || _isDaTypeManual || _bothWaypointsReady) ...[
                       _buildAllowanceCards(),
                       const SizedBox(height: 14),
                     ] else
                       _buildSelectBothLocationsHint(),
                     const SizedBox(height: 14),
-                    if (!_isLocked)
-                      _buildManualInputCard()
-                    else
-                      _buildLockedDetailsCard(),
+                    _buildManualInputCard(),
                   ] else if (_expenseMode == 'NFW') ...[
                     _buildNfwBanner(),
                     const SizedBox(height: 14),
-                    if (!_isLocked)
-                      _buildNfwInputCard()
-                    else
-                      _buildLockedDetailsCard(),
+                    _buildNfwInputCard(),
                   ] else if (_expenseMode == 'TRANSIT') ...[
                     _buildTransitBanner(),
                     const SizedBox(height: 14),
-                    if (!_isLocked)
-                      _buildTransitInputCard()
-                    else
-                      _buildLockedDetailsCard(),
+                    _buildTransitInputCard(),
                   ] else
                     _buildExpenseTypeSelector(),
                 ],
@@ -1465,7 +1535,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
                           ),
                         ],
                       ),
-                      if (_nfwDaTypeOverride) ...[
+                      if (_nfwDaTypeOverride && !_isLocked) ...[
                         const SizedBox(height: 6),
                         GestureDetector(
                           onTap: () {
@@ -1496,6 +1566,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
           TextField(
             controller: _remarkController,
             maxLines: 2,
+            readOnly: _isLocked,
             decoration: InputDecoration(
               labelText: 'Remarks / Activity Description',
               border: OutlineInputBorder(
@@ -1630,6 +1701,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
             // Manual entry when no route found or editing old record
             TextField(
               controller: _manualKmController,
+              readOnly: _isLocked,
               keyboardType: const TextInputType.numberWithOptions(
                   decimal: true),
               onChanged: (_) => _recalculateTotal(),
@@ -1647,6 +1719,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
             const SizedBox(height: 12),
             TextField(
               controller: _manualTaController,
+              readOnly: _isLocked,
               keyboardType: const TextInputType.numberWithOptions(
                   decimal: true),
               decoration: InputDecoration(
@@ -1668,6 +1741,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
           TextField(
             controller: _remarkController,
             maxLines: 2,
+            readOnly: _isLocked,
             decoration: InputDecoration(
               labelText: 'Remarks',
               border: OutlineInputBorder(
@@ -1724,6 +1798,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
   }
 
   Future<void> _loadTransitFromLocation() async {
+    if (_isLocked) return;
     setState(() => _isLoadingTransitFrom = true);
     try {
       final dateStr = DateFormat('yyyy-MM-dd').format(_selectedDate);
@@ -1745,6 +1820,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
   }
 
   Future<void> _fetchNfwDaRate() async {
+    if (_isLocked) return;
     if (widget.editData != null) return;
     // Load admin work types on first NFW open
     if (_adminWorkTypes.isEmpty) _loadAdminWorkTypes();
@@ -1802,6 +1878,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
   }
 
   void _onDestinationSelected(String? town) {
+    if (_isLocked) return;
     print('Selected destination: $town');
     if (town == null) return;
 
@@ -1831,6 +1908,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
   /// Called whenever from/to changes. Backend applies all policies:
   ///   FIXED fare, road km >150 → train slab, else km×3.5, direction multiplier.
   Future<void> _recalculateFromServer(String toTown, {String? taDirection, String? previousEndLocation}) async {
+    if (_isLocked) return;
     final fromTown = _selectedFrom ?? _transitFromTown ?? _userHq ?? '';
     // Capture direction immediately — caller may pass explicit value to avoid
     // reading stale state if a concurrent call updates _taDirection mid-flight.
@@ -1931,7 +2009,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
         });
       }
       _recalculateTotal();
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
         setState(() {
           if (previousEndLocation != null) _endLocation = previousEndLocation;
@@ -1940,10 +2018,15 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
           _manualKmController.text = prevKm.toStringAsFixed(1);
           _manualTaController.text = prevTaAmt.toStringAsFixed(2);
         });
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Check your internet connection'),
+        // Extract the real backend message (thrown as Exception("message"))
+        final raw = e.toString();
+        final msg = raw.startsWith('Exception: ')
+            ? raw.substring('Exception: '.length)
+            : (raw.isNotEmpty ? raw : 'Failed to calculate route. Try again.');
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(msg),
           backgroundColor: Colors.red,
-          duration: Duration(seconds: 4),
+          duration: const Duration(seconds: 5),
         ));
       }
     } finally {
@@ -1965,7 +2048,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
   /// All KM, TA, and DA values come from the server for FIELD mode.
   /// Uses a cancel token so only the most-recent call applies its result.
   Future<void> _recalcFieldRoute() async {
-    if (_expenseMode != 'FIELD') return;
+    if (_isLocked || _expenseMode != 'FIELD') return;
 
     final myToken = ++_recalcToken;
 
@@ -2024,6 +2107,8 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
         _refreshmentAllowance =
             (result['refreshment_allowance'] as num?)?.toDouble() ??
                 _refreshmentAllowance;
+        _foodAllowance = _toDouble(result['food_allowance'] ?? _foodAllowance);
+        _accommodation = _toDouble(result['accommodation'] ?? _accommodation);
         _hotelBillALimit = (result['hotel_a_limit']   as num?)?.toDouble() ?? 0;
         _hotelBillBLimit = (result['hotel_b_limit']   as num?)?.toDouble() ?? 0;
         _hotelCityClass  = result['hotel_city_class']?.toString() ?? '';
@@ -2056,8 +2141,19 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
         _manualTaController.text = _serverTaAmount.toStringAsFixed(2);
       });
       _recalculateTotal();
-    } catch (_) {
-      // Server unreachable — values stay at zero until next successful call
+    } catch (e) {
+      // Show actual backend error (e.g. "Cannot add expenses on leave days.")
+      if (mounted) {
+        final raw = e.toString();
+        final msg = raw.startsWith('Exception: ')
+            ? raw.substring('Exception: '.length)
+            : (raw.isNotEmpty ? raw : 'Failed to calculate route. Try again.');
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(msg),
+          backgroundColor: Colors.red,
+          duration: const Duration(seconds: 5),
+        ));
+      }
     } finally {
       if (mounted && myToken == _recalcToken) {
         setState(() => _isRecalculating = false);
@@ -2067,7 +2163,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
 
   Widget _buildFieldRouteSection() {
     final allLocs = _allLocations();
-    if (allLocs.isEmpty) return const SizedBox.shrink();
+    if (allLocs.isEmpty && widget.editData == null) return const SizedBox.shrink();
 
     final isExType = _serverDaType == 'EX' || _serverDaType == 'EX_OS';
     final effectiveOneWay = _userDirectionOverride ? _userPrefersOneWay : !_isTwoWay;
@@ -2118,7 +2214,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
             final isLast  = index == _fieldWaypoints.length - 1;
             // For the "From" slot, fall back to HQ when not yet chosen
             final val  = _fieldWaypoints[index] ?? (isFirst ? _userHq : null);
-            final safe = allLocs.contains(val) ? val : null;
+            final safe = widget.editData != null ? val : (allLocs.contains(val) ? val : null);
             final icon    = isFirst ? Icons.my_location : isLast ? Icons.location_on : Icons.radio_button_unchecked;
             final iconColor = isFirst ? Colors.green.shade600 : isLast ? Colors.red.shade600 : Colors.blue.shade400;
             final hint    = isFirst ? 'From' : isLast ? 'To' : 'Via';
@@ -2349,22 +2445,27 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
   // When the employee has no own policy routes, subordinate town codes fill the
   // dropdown so they can still pick from/to for the "Add Route" flow.
   List<String> _allLocations() {
-    final locs = <String>{};
-    if (_userHq != null && _userHq!.isNotEmpty) locs.add(_userHq!);
+    final seen = <String>{};
+    final locs = <String>[];
+    void addLoc(String? loc) {
+      final val = loc?.toString().trim() ?? '';
+      if (val.isNotEmpty && seen.add(val.toUpperCase())) {
+        locs.add(val);
+      }
+    }
+    addLoc(_userHq);
     for (final r in _taRoutes) {
-      final f = r['from_town_code']?.toString() ?? '';
-      final t = r['to_town_code']?.toString() ?? '';
-      if (f.isNotEmpty) locs.add(f);
-      if (t.isNotEmpty) locs.add(t);
+      addLoc(r['from_town_code']);
+      addLoc(r['to_town_code']);
     }
     // When no own policy routes, supplement with subordinate locations so managers
     // and employees without personal routes can still select from/to in dropdowns.
     if (!_hasOwnPolicy || _taRoutes.isEmpty) {
       for (final loc in _subordinateLocations) {
-        if (loc.isNotEmpty) locs.add(loc);
+        addLoc(loc);
       }
     }
-    return locs.toList()..sort();
+    return locs..sort();
   }
 
   Future<String?> _showLocationSearch(List<String> locations, String? current) =>
@@ -2426,11 +2527,11 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
 
   Widget _buildFromToSection({required Color accent}) {
     final allLocs = _allLocations();
-    if (allLocs.isEmpty) return const SizedBox.shrink();
+    if (allLocs.isEmpty && widget.editData == null) return const SizedBox.shrink();
 
     final autoFrom = _selectedFrom ?? _transitFromTown ?? _userHq;
-    final safeFrom = allLocs.contains(autoFrom) ? autoFrom : null;
-    final safeTo = allLocs.contains(_endLocation) ? _endLocation : null;
+    final safeFrom = widget.editData != null ? autoFrom : (allLocs.contains(autoFrom) ? autoFrom : null);
+    final safeTo = widget.editData != null ? _endLocation : (allLocs.contains(_endLocation) ? _endLocation : null);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -3075,10 +3176,18 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
             ],
           ),
 
+          if (_isLocked && (_hotelAmount > 0 || _mealAmount > 0)) ...[
+            const Divider(height: 24),
+            if (_hotelAmount > 0)
+              _daBreakdownRow('Hotel / Stay', _hotelAmount, Colors.brown),
+            if (_mealAmount > 0)
+              _daBreakdownRow('Meal', _mealAmount, Colors.orange),
+          ],
+
           // Applies for OS / EX / EX_OS trips based on employee designation from backend
           if (_accommodation > 0 &&
               (daType == 'OS' || daType == 'EX' || daType == 'EX_OS') &&
-              !_isLocked) ...[
+              (!_isLocked || _accommodationClaimed)) ...[
             const Divider(height: 24),
             Row(
               children: [
@@ -3112,7 +3221,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
                 Switch(
                   value: _accommodationClaimed,
                // value: _hotelBillClaimed,
-                  onChanged: (v) {
+                  onChanged: _isLocked ? null : (v) {
                     setState(() => _accommodationClaimed = v);
                     /*setState(() {
                       _hotelBillClaimed = v;
@@ -3640,6 +3749,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
           TextField(
             controller: _remarkController,
             maxLines: 2,
+            readOnly: _isLocked,
             decoration: InputDecoration(
               labelText: 'Remarks',
               border: OutlineInputBorder(
@@ -3658,6 +3768,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
   }
 
   Widget _buildAttachmentsSection() {
+    final totalAttachments = _attachments.length + _remoteAttachments.length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -3669,14 +3780,14 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
                     fontWeight: FontWeight.w500,
                     color: Colors.grey.shade600)),
             const Spacer(),
-            if (_attachments.isNotEmpty)
+            if (totalAttachments > 0)
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
                     color: Colors.green.shade50,
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: Colors.green.shade200)),
-                child: Text('${_attachments.length} attached',
+                child: Text('$totalAttachments attached',
                     style: TextStyle(
                         fontSize: 11,
                         color: Colors.green.shade700,
@@ -3684,6 +3795,10 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
               ),
           ],
         ),
+        if (_remoteAttachments.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          ...List.generate(_remoteAttachments.length, (i) => _buildRemoteAttachmentRow(i)),
+        ],
         if (_attachments.isNotEmpty) ...[
           const SizedBox(height: 8),
           ...List.generate(_attachments.length, (i) => _buildAttachmentRow(i)),
@@ -3715,6 +3830,155 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
     );
   }
 
+  void _showImagePreview({Uint8List? localBytes, String? remoteUrl}) {
+    showDialog(
+      context: context,
+      builder: (_) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.all(10),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            InteractiveViewer(
+              child: localBytes != null
+                  ? Image.memory(localBytes, fit: BoxFit.contain)
+                  : getCorsImage(remoteUrl!, fit: BoxFit.contain,
+                      headers: _authToken != null
+                          ? {'Authorization': 'Bearer $_authToken'}
+                          : null),
+            ),
+            // Top-right button row: Download (remote only) + Close
+            Positioned(
+              top: 10,
+              right: 10,
+              child: Row(
+                children: [
+                  // Download button — only meaningful for remote (saved) files
+                  if (remoteUrl != null)
+                    IconButton(
+                      icon: const Icon(Icons.download_rounded,
+                          color: Colors.white, size: 28),
+                      tooltip: 'Download',
+                      onPressed: () async {
+                        final uri = Uri.tryParse(remoteUrl);
+                        if (uri != null && await canLaunchUrl(uri)) {
+                          await launchUrl(uri,
+                              mode: LaunchMode.externalApplication);
+                        }
+                      },
+                    ),
+                  IconButton(
+                    icon: const Icon(Icons.close, color: Colors.white, size: 30),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRemoteAttachmentRow(int i) {
+    final rawPath = _remoteAttachments[i];
+    final path = rawPath.replaceAll('\\/', '/').replaceAll('"', '').trim();
+    final name = path.split('/').last.split('\\').last.split('?').first;
+    final ext = name.split('.').last.toLowerCase();
+    final isImage = ['jpg', 'jpeg', 'png', 'gif', 'webp'].contains(ext);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: Colors.grey.shade200),
+      ),
+      // Clip so InkWell ripple is contained within the rounded border.
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            // Tap anywhere on the card to open the preview.
+            // If it's an image, open the built-in fullscreen preview dialog.
+            // If it's a PDF or unknown extension, open the URL in the external browser.
+            onTap: () async {
+              if (isImage) {
+                _showImagePreview(remoteUrl: path);
+              } else {
+                final uri = Uri.tryParse(path);
+                if (uri != null && await canLaunchUrl(uri)) {
+                  await launchUrl(uri, mode: LaunchMode.externalApplication);
+                } else {
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Could not open the file.')),
+                    );
+                  }
+                }
+              }
+            },
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: Row(
+                children: [
+                  // Thumbnail — just visual, tap is now on the whole row
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: isImage
+                        ? getCorsImage(path, width: 48, height: 48, fit: BoxFit.cover,
+                            headers: _authToken != null
+                                ? {'Authorization': 'Bearer $_authToken'}
+                                : null)
+                        : Container(
+                            width: 48,
+                            height: 48,
+                            color: Colors.grey.shade100,
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Icon(Icons.picture_as_pdf,
+                                    color: Colors.red.shade400, size: 22),
+                                Text(ext.toUpperCase(),
+                                    style: TextStyle(
+                                        fontSize: 8,
+                                        color: Colors.grey.shade600)),
+                              ],
+                            ),
+                          ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(name,
+                        style: const TextStyle(fontSize: 12),
+                        overflow: TextOverflow.ellipsis),
+                  ),
+                  // Delete button — kept as its own GestureDetector so it wins
+                  // over the parent InkWell in Flutter's gesture arena.
+                  if (!_isLocked) ...{
+                    const SizedBox(width: 6),
+                    GestureDetector(
+                      onTap: () => setState(() {
+                        _remoteAttachments.removeAt(i);
+                      }),
+                      child: Container(
+                        padding: const EdgeInsets.all(2),
+                        decoration: const BoxDecoration(
+                            color: Colors.red, shape: BoxShape.circle),
+                        child: const Icon(Icons.close, size: 12, color: Colors.white),
+                      ),
+                    ),
+                  },
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildAttachmentRow(int i) {
     final file = _attachments[i];
     final meta = _attachmentsMeta[i];
@@ -3731,37 +3995,53 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
       ),
       child: Column(
         children: [
-          Padding(
-            padding: const EdgeInsets.all(10),
-            child: Row(
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(6),
-                  child: isImage && file.bytes != null
-                      ? Image.memory(file.bytes!, width: 48, height: 48, fit: BoxFit.cover)
-                      : Container(
-                          width: 48,
-                          height: 48,
-                          color: Colors.grey.shade100,
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.picture_as_pdf,
-                                  color: Colors.red.shade400, size: 22),
-                              Text(ext.toUpperCase(),
-                                  style: TextStyle(
-                                      fontSize: 8, color: Colors.grey.shade600)),
-                            ],
-                          ),
-                        ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(file.name,
-                      style: const TextStyle(fontSize: 12),
-                      overflow: TextOverflow.ellipsis),
-                ),
-                if (!_isLocked) ...[
+          ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: () {
+                  if (isImage && file.bytes != null) {
+                    _showImagePreview(localBytes: file.bytes);
+                  } else {
+                    if (mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('Preview not available for this file type.')),
+                      );
+                    }
+                  }
+                },
+                child: Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: Row(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: isImage && file.bytes != null
+                            ? Image.memory(file.bytes!, width: 48, height: 48, fit: BoxFit.cover)
+                            : Container(
+                                width: 48,
+                                height: 48,
+                                color: Colors.grey.shade100,
+                                child: Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(Icons.picture_as_pdf,
+                                        color: Colors.red.shade400, size: 22),
+                                    Text(ext.toUpperCase(),
+                                        style: TextStyle(
+                                            fontSize: 8, color: Colors.grey.shade600)),
+                                  ],
+                                ),
+                              ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(file.name,
+                            style: const TextStyle(fontSize: 12),
+                            overflow: TextOverflow.ellipsis),
+                      ),
+                      if (!_isLocked) ...[
                   GestureDetector(
                     onTap: () => _showGstSheet(i),
                     child: Container(
@@ -3819,7 +4099,10 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
               ],
             ),
           ),
-          if (meta.isGst)
+        ),
+      ),
+    ),
+      if (meta.isGst)
             Padding(
               padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
               child: Row(
@@ -3959,67 +4242,211 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
     );
   }
 
-  Widget _buildOtherExpenseRow(int index, OtherExpenseItem item) {
+ Widget _buildOtherExpenseRow(int index, OtherExpenseItem item) {
+    // Determine whether there is a bill (local pick or remote saved).
+    final bool hasLocalBill = item.bill != null && item.bill!.bytes != null;
+    final bool hasRemoteBill =
+        item.remoteBillPath != null && item.remoteBillPath!.isNotEmpty;
+    final bool hasBill = hasLocalBill || hasRemoteBill;
+
+    // Compute remote ext once — used for both thumbnail and tap handling.
+    final String remoteExt = hasRemoteBill
+        ? (item.remoteBillPath!.split('.').last.split('?').first.toLowerCase())
+        : '';
+    final bool remoteIsImage =
+        ['jpg', 'jpeg', 'png', 'gif', 'webp'].contains(remoteExt);
+
+    // Local bill ext.
+    final String localExt =
+        hasLocalBill ? (item.bill!.extension?.toLowerCase() ?? '') : '';
+    final bool localIsImage =
+        ['jpg', 'jpeg', 'png', 'gif', 'webp'].contains(localExt);
+
     return Container(
+      width: double.infinity,
       margin: const EdgeInsets.only(bottom: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: Colors.grey.shade200),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              color: const Color(0xFFE0F2F1),
-              borderRadius: BorderRadius.circular(6),
+          // ── Row 1: Type badge | Amount field | Delete button ──────────────
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                // Type badge
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFE0F2F1),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    item.type,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFF0B8482),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                // Amount field — Expanded is safe here because the bill
+                // thumbnail has been moved to Row 2 below.
+                Expanded(
+                  child: TextField(
+                    controller: item.amountController,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    enabled: !_isLocked,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.bold,
+                    ),
+                    decoration: const InputDecoration(
+                      prefixText: '₹ ',
+                      border: InputBorder.none,
+                      isDense: true,
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ),
+                ),
+                // Delete button
+                if (!_isLocked) ...{
+                  const SizedBox(width: 6),
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () {
+                      item.dispose();
+                      setState(() => _otherExpenses.removeAt(index));
+                      _recalculateTotal();
+                    },
+                    child: Container(
+                      width: 24,
+                      height: 24,
+                      padding: const EdgeInsets.all(2),
+                      decoration: const BoxDecoration(
+                        color: Colors.red,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.close,
+                        size: 12,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                },
+              ],
             ),
-            child: Text(item.type,
-                style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFF0B8482))),
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: TextField(
-              controller: item.amountController,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              enabled: !_isLocked,
-              style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
-              decoration: const InputDecoration(
-                prefixText: '₹ ',
-                border: InputBorder.none,
-                isDense: true,
-                contentPadding: EdgeInsets.zero,
-              ),
-            ),
-          ),
-          if (item.bill != null && item.bill!.bytes != null) ...[
-            const SizedBox(width: 6),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: Image.memory(item.bill!.bytes!, width: 30, height: 30, fit: BoxFit.cover),
-            ),
-          ],
-          if (!_isLocked) ...[
-            const SizedBox(width: 6),
+
+          // ── Row 2: Bill thumbnail strip (only when a bill is attached) ────
+          // Completely separate from the Expanded TextField above, so
+          if (hasBill)
             GestureDetector(
+              behavior: HitTestBehavior.opaque,
               onTap: () {
-                item.dispose();
-                setState(() => _otherExpenses.removeAt(index));
-                _recalculateTotal();
+                if (hasLocalBill) {
+                  if (localIsImage) {
+                    _showImagePreview(localBytes: item.bill!.bytes);
+                  }
+                } else if (hasRemoteBill) {
+                  if (remoteIsImage) {
+                    _showImagePreview(remoteUrl: item.remoteBillPath);
+                  } else {
+                    // Non-image (PDF etc.) — open in browser.
+                    final uri = Uri.tryParse(item.remoteBillPath!);
+                    if (uri != null) {
+                      canLaunchUrl(uri).then((ok) {
+                        if (ok) launchUrl(uri, mode: LaunchMode.externalApplication);
+                      });
+                    }
+                  }
+                }
               },
               child: Container(
-                padding: const EdgeInsets.all(2),
-                decoration:
-                    const BoxDecoration(color: Colors.red, shape: BoxShape.circle),
-                child: const Icon(Icons.close, size: 12, color: Colors.white),
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade50,
+                  borderRadius: const BorderRadius.only(
+                    bottomLeft: Radius.circular(10),
+                    bottomRight: Radius.circular(10),
+                  ),
+                  border: Border(
+                      top: BorderSide(color: Colors.grey.shade200)),
+                ),
+                child: Row(
+                  children: [
+                    // Thumbnail
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(6),
+                      child: hasLocalBill
+                          ? (localIsImage
+                              ? Image.memory(
+                                  item.bill!.bytes!,
+                                  width: 36,
+                                  height: 36,
+                                  fit: BoxFit.cover,
+                                )
+                              : Container(
+                                  width: 36,
+                                  height: 36,
+                                  color: Colors.grey.shade200,
+                                  child: Icon(Icons.picture_as_pdf,
+                                      color: Colors.red.shade400, size: 20),
+                                ))
+                          : (remoteIsImage
+                              ? getCorsImage(
+                                  item.remoteBillPath!,
+                                  width: 36,
+                                  height: 36,
+                                  fit: BoxFit.cover,
+                                  headers: _authToken != null
+                                      ? {'Authorization': 'Bearer $_authToken'}
+                                      : null,
+                                )
+                              : Container(
+                                  width: 36,
+                                  height: 36,
+                                  color: Colors.grey.shade200,
+                                  child: Icon(Icons.picture_as_pdf,
+                                      color: Colors.red.shade400, size: 20),
+                                )),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        hasLocalBill
+                            ? (item.bill!.name)
+                            : (item.remoteBillPath!
+                                .split('/')
+                                .last
+                                .split('?')
+                                .first),
+                        style: TextStyle(
+                            fontSize: 11, color: Colors.grey.shade600),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Icon(Icons.open_in_new,
+                        size: 14, color: Colors.grey.shade400),
+                  ],
+                ),
               ),
             ),
-          ],
         ],
       ),
     );
@@ -4059,69 +4486,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
 
   // ─── Locked Details Card ──────────────────────────────────────────────────────
 
-  Widget _buildLockedDetailsCard() {
-    final d = widget.editData!;
-    final daType = (d['da_type'] ?? '').toString().toUpperCase();
 
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: Colors.grey.shade50,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey.shade200),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.lock, size: 14, color: Colors.grey.shade500),
-              const SizedBox(width: 6),
-              Text('Details (Locked)',
-                  style: TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: Colors.grey.shade500)),
-            ],
-          ),
-          const Divider(height: 16),
-          if ((d['start_location'] ?? '').toString().isNotEmpty)
-            _lockedRow('From', d['start_location'].toString()),
-          if ((d['end_location'] ?? '').toString().isNotEmpty)
-            _lockedRow('To', d['end_location'].toString()),
-          if ((d['mode_of_travel'] ?? '').toString().isNotEmpty)
-            _lockedRow('Mode of Travel', d['mode_of_travel'].toString()),
-          if (daType == 'NFW') ...[
-            _lockedRow('Daily Allowance (NFW)',
-                '₹${_fmt(_toDouble(d['da_amount']))}'),
-          ] else if (daType == 'TRANSIT') ...[
-            _lockedRow('Distance Traveled',
-                '${_fmt(_toDouble(d['ta_distance']))} km'),
-            _lockedRow('Travel Allowance',
-                '₹${_fmt(_toDouble(d['ta_amount']))}'),
-          ],
-          _lockedRow(
-              'Other Expenses', '₹${_fmt(_toDouble(d['other_amount']))}'),
-          if ((d['remarks'] ?? '').toString().isNotEmpty)
-            _lockedRow('Remarks', d['remarks']),
-        ],
-      ),
-    );
-  }
-
-  Widget _lockedRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label,
-              style: TextStyle(color: Colors.grey.shade600, fontSize: 13)),
-          Text(value,
-              style: const TextStyle(fontWeight: FontWeight.bold)),
-        ],
-      ),
-    );
-  }
 
   // ─── Bottom Bar ───────────────────────────────────────────────────────────────
 
@@ -4377,6 +4742,9 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
         'from_location': _selectedFrom ?? _transitFromTown ?? _userHq ?? '',
         'to_location': _endLocation ?? '',
         'nfw_travel_by': _nfwTravelBy,
+        'accommodation_claimed': _accommodationClaimed ? '1' : '0',
+        if (widget.editData == null || _remoteAttachmentsKnown)
+          'attachment_path': jsonEncode(_remoteAttachments),
         'attachments_meta':
             jsonEncode(_attachmentsMeta.map((m) => m.toJson()).toList()),
       });
@@ -4398,7 +4766,12 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
         payload,
         submitAttachments,
         otherItems: _otherExpenses
-            .map((e) => {'type': e.type, 'amount': e.amount.toStringAsFixed(2), 'bill': e.bill})
+            .map((e) => {
+                  'type': e.type,
+                  'amount': e.amount.toStringAsFixed(2),
+                  'bill': e.bill,
+                  'bill_path': e.remoteBillPath,
+                })
             .toList(),
       );
 

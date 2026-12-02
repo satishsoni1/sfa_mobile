@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../../utils/expense_values.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
@@ -937,7 +938,12 @@ Future<Map<String, dynamic>> calculateExpense(String dateStr) async {
       request.fields['other_items[$i][type]'] = item['type']?.toString() ?? 'Other';
       request.fields['other_items[$i][amount]'] = item['amount']?.toString() ?? '0';
       
-      // CHANGED: Ensure the UI passes a PlatformFile here instead of dart:io File
+      final billPath = item['bill_path']?.toString();
+      if (billPath != null && billPath.isNotEmpty) {
+        request.fields['other_items[$i][bill_path]'] = billPath;
+      }
+
+      // Preserve saved other-expense bills alongside new uploads.
       final bill = item['bill'] as PlatformFile?; 
       if (bill != null && bill.bytes != null) {
         request.files.add(
@@ -1260,19 +1266,7 @@ Future<void> submitFullMonth(int month, int year) async {
       );
       if (response.statusCode == 200) {
         final body = json.decode(response.body);
-        final list = body['data'] ?? body;
-        return {
-          'routes': List<Map<String, dynamic>>.from(list is List ? list : []),
-          'hq_location':           body['hq_location']?.toString(),
-          'has_own_policy':        body['has_own_policy'] == true || body['has_own_policy'] == 1,
-          'subordinate_locations': List<String>.from(body['subordinate_locations'] ?? []),
-          'allow_da_selection':    body['allow_da_selection'],
-          'da_hq':    body['da_hq'],
-          'da_ex_hq': body['da_ex_hq'],
-          'da_ex':    body['da_ex'],
-          'da_os':    body['da_os'],
-          'da_ex_os': body['da_ex_os'],
-        };
+        return expenseTaRoutes(Map<String, dynamic>.from(body));
       }
     } catch (_) {}
     return {

@@ -1,4 +1,4 @@
-﻿import '../tp_deviation/tp_deviation_history_screen.dart';
+import '../tp_deviation/tp_deviation_history_screen.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -70,10 +70,9 @@ class DashboardScreen extends StatefulWidget {
   State<DashboardScreen> createState() => _DashboardScreenState();
 }
 
-class _DashboardScreenState extends State<DashboardScreen>
-    with WidgetsBindingObserver {
+class _DashboardScreenState extends State<DashboardScreen> {
   // --- APP VERSION (Update this manually before every new build) ---
-  static const String CURRENT_APP_VERSION = "1.0.79";
+  static const String CURRENT_APP_VERSION = "1.0.82";
 
   // --- STATE ---
   bool _isCheckedIn = false;
@@ -110,7 +109,6 @@ class _DashboardScreenState extends State<DashboardScreen>
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadInitialData();
     });
@@ -121,15 +119,7 @@ class _DashboardScreenState extends State<DashboardScreen>
   }
 
   @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && mounted) {
-      _fetchDcrRequests(ApiService());
-    }
-  }
-
-  @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     super.dispose();
   }
@@ -1271,12 +1261,37 @@ class _DashboardScreenState extends State<DashboardScreen>
       builder: (_) => _DcrRequestsSheet(
         requests: _dcrRequests,
         primaryColor: primaryColor,
-        onActionTap: () {
+        onActionTap: (req) {
           Navigator.pop(context);
-          _openActionCenter();
+          _handleRequestClick(req);
         },
       ),
     );
+  }
+
+  void _handleRequestClick(Map<String, dynamic> request) {
+    final cat = request['category']?.toString().toUpperCase() ?? '';
+    final reqType = request['request_type']?.toString().toUpperCase() ?? '';
+    final empId = request['employee_id'];
+
+    int? parsedEmpId;
+    if (empId is int) {
+      parsedEmpId = empId;
+    } else if (empId != null) {
+      parsedEmpId = int.tryParse(empId.toString());
+    }
+
+    if (cat == 'EXP' || reqType == 'EXP' || reqType == 'EXPENSE') {
+      final planMonth = request['plan_month']?.toString();
+      _navigateTo(
+        ExpenseManagerScreen(
+          initialEmployeeId: parsedEmpId,
+          initialMonth: planMonth,
+        ),
+      );
+    } else {
+      _openActionCenter();
+    }
   }
 
   Widget _buildQuickActions(bool isDesktop, {Widget? col1Top, Widget? col2Top}) {
@@ -1846,7 +1861,7 @@ class _MenuAction {
 class _DcrRequestsSheet extends StatelessWidget {
   final List<Map<String, dynamic>> requests;
   final Color primaryColor;
-  final VoidCallback onActionTap;
+  final void Function(Map<String, dynamic>) onActionTap;
   const _DcrRequestsSheet({
     required this.requests,
     required this.primaryColor,
@@ -1983,7 +1998,7 @@ class _DcrRequestsSheet extends StatelessWidget {
                         request: req,
                         primaryColor: primaryColor,
                         formatDateTime: _formatDateTime,
-                        onTap: onActionTap,
+                        onTap: () => onActionTap(req),
                       );
                     },
                   ),
@@ -2023,6 +2038,7 @@ class _DcrRequestCard extends StatelessWidget {
     final employeeName = rawName.trim().isNotEmpty
         ? rawName.trim()
         : (rawId.trim().isNotEmpty ? rawId.trim() : 'Unknown');
+    final cat = _str('category').toUpperCase();
     final requestType = _str('request_type', 'TAB').toUpperCase();
     String typeLabel;
     Color typeColor;
@@ -2034,6 +2050,11 @@ class _DcrRequestCard extends StatelessWidget {
       typeColor = Colors.teal.shade700;
       typeBg = Colors.teal.shade50;
       typeIcon = Icons.alt_route;
+    } else if (cat == 'EXP' || ['EXP', 'EXPENSE'].contains(requestType)) {
+      typeLabel = 'Expense Claim';
+      typeColor = Colors.green.shade700;
+      typeBg = Colors.green.shade50;
+      typeIcon = Icons.attach_money;
     } else if (requestType == 'WEB') {
       typeLabel = 'Web DCR Unlock Request';
       typeColor = Colors.orange.shade700;

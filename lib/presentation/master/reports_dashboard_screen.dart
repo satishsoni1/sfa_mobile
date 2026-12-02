@@ -70,11 +70,11 @@ class ReportsDashboardScreen extends StatelessWidget {
         'icon': Icons.person_search_outlined,
         'type': ReportType.visitSummary,
       },
-      {
-        'title': 'Visit Report',
-        'icon': Icons.assignment_outlined,
-        'external_path': 'visit',
-      },
+      // {
+      //   'title': 'Visit Report',
+      //   'icon': Icons.assignment_outlined,
+      //   'external_path': 'visit',
+      // },
       {
         'title': 'DCR',
         'icon': Icons.description_outlined,

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -8,6 +9,9 @@ import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import '../../data/models/user_model.dart';
 import '../../data/services/api_service.dart';
+import '../../utils/cors_image.dart';
+import '../../utils/expense_values.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'ExpenseCalendarScreen.dart';
 import 'ExpenseScreen.dart';
 
@@ -30,12 +34,16 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
   bool _hasPendingAdminChanges = false;
   String? _approvalStatus;
   String? _rejectionReason;
+  String? _authToken;
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
     _loadData();
+    ApiService().getToken().then((token) {
+      if (mounted) setState(() => _authToken = token);
+    });
   }
 
   @override
@@ -175,6 +183,7 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
     // short of the sum shown on each daily card.
     double totalDa = 0, totalTa = 0, totalOther = 0;
     double totalPocket = 0, totalRefreshment = 0, totalHotel = 0, totalMeal = 0;
+    double totalFood = 0, totalAccommodation = 0;
     for (final e in _expenses) {
       final item = e as Map<String, dynamic>;
       totalDa += _toDouble(item['da_amount']);
@@ -184,14 +193,10 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
       totalRefreshment += _toDouble(item['refreshment_allowance']);
       totalHotel += _toDouble(item['hotel_amount']);
       totalMeal += _toDouble(item['meal_amount']);
+      totalFood += _toDouble(item['food_allowance']);
+      totalAccommodation += expenseAccommodation(item);
     }
-    final grandTotal = totalDa +
-        totalTa +
-        totalOther +
-        totalPocket +
-        totalRefreshment +
-        totalHotel +
-        totalMeal;
+    final grandTotal = _computeDailyExpenseTotal();
     final claimsTotal = _monthlyClaims.fold<double>(
         0, (sum, c) => sum + _toDouble(c['amount']));
 
@@ -227,14 +232,14 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
-                color: Colors.red.withValues(alpha: 0.20),
+                color: const Color(0xFFFFEBEE),
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: Colors.red.withValues(alpha: 0.5)),
+                border: Border.all(color: const Color(0xFFEF9A9A)),
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.cancel_outlined, size: 14, color: Colors.red),
+                  const Icon(Icons.cancel_outlined, size: 14, color: Color(0xFFB71C1C)),
                   const SizedBox(width: 7),
                   Expanded(
                     child: Column(
@@ -242,13 +247,13 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
                       children: [
                         const Text(
                           'Expense rejected — you can edit and resubmit.',
-                          style: TextStyle(color: Colors.red, fontSize: 11, fontWeight: FontWeight.bold),
+                          style: TextStyle(color: Color(0xFFB71C1C), fontSize: 11, fontWeight: FontWeight.bold),
                         ),
                         if (_rejectionReason != null && _rejectionReason!.isNotEmpty) ...[
                           const SizedBox(height: 2),
                           Text(
                             'Reason: $_rejectionReason',
-                            style: TextStyle(color: Colors.red.shade200, fontSize: 11, height: 1.3),
+                            style: TextStyle(color: const Color(0xFFB71C1C), fontSize: 11, height: 1.3),
                           ),
                         ],
                       ],
@@ -301,6 +306,10 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
               if (totalRefreshment > 0)
                 _statItem('Refreshment', totalRefreshment,
                     Icons.local_cafe_outlined),
+              if (totalFood > 0)
+                _statItem('Food', totalFood, Icons.restaurant_outlined),
+              if (totalAccommodation > 0)
+                _statItem('Accommodation', totalAccommodation, Icons.hotel_outlined),
               if (totalHotel > 0)
                 _statItem('Hotel', totalHotel, Icons.hotel_outlined),
               if (totalMeal > 0)
@@ -316,7 +325,8 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
 
   Widget _statusBadge() {
     if (_approvalStatus == 'rejected') {
-      return _badge('Rejected', Colors.red.shade400, Icons.cancel_outlined);
+      return _badge('Rejected', const Color(0xFFFFEBEE), Icons.cancel_outlined,
+          foreground: const Color(0xFFB71C1C));
     }
     if (_approvalStatus == 'approved') {
       return _badge('Approved', Colors.green.shade600, Icons.verified_outlined);
@@ -327,18 +337,19 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
     return _badge('Pending', Colors.orange.shade600, Icons.pending_outlined);
   }
 
-  Widget _badge(String label, Color color, IconData icon) {
+  Widget _badge(String label, Color color, IconData icon,
+      {Color foreground = Colors.white}) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(20)),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 12, color: Colors.white),
+          Icon(icon, size: 12, color: foreground),
           const SizedBox(width: 4),
           Text(label,
-              style: const TextStyle(
-                  color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+              style: TextStyle(
+                  color: foreground, fontSize: 11, fontWeight: FontWeight.bold)),
         ],
       ),
     );
@@ -399,20 +410,16 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
 
   Widget _buildDailyCard(Map<String, dynamic> item) {
     // Rejected months are always editable — user must be able to fix and resubmit
-    final isLocked = item['is_submitted_for_month'] == 1 && _approvalStatus != 'rejected';
+    final isLocked = expenseFlag(item['is_submitted_for_month']) && _approvalStatus != 'rejected';
     final date = DateTime.tryParse(item['expense_date'] ?? '') ?? DateTime.now();
     final daType = (item['da_type'] ?? 'HQ').toString().toUpperCase();
     final pocket = _toDouble(item['pocket_allowance']);
     final refreshment = _toDouble(item['refreshment_allowance']);
     final hotel = _toDouble(item['hotel_amount']);
     final meal = _toDouble(item['meal_amount']);
-    final total = _toDouble(item['da_amount']) +
-        _toDouble(item['ta_amount']) +
-        _toDouble(item['other_amount']) +
-        pocket +
-        refreshment +
-        hotel +
-        meal;
+    final food = _toDouble(item['food_allowance']);
+    final accommodation = expenseAccommodation(item);
+    final total = expenseComponentTotal(item);
     final fromLoc = (item['from_location'] ?? item['start_location'] ?? '').toString();
     final toLoc = (item['to_location'] ?? item['end_location'] ?? '').toString();
     final taDir = (item['ta_direction'] ?? 'one_way').toString();
@@ -428,7 +435,7 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
-        onTap: isLocked ? null : () => _openDailyExpense(item),
+        onTap: () => _openDailyExpense(item),
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Row(
@@ -480,6 +487,8 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
                         if (pocket > 0) 'Pocket ₹${_fmt(pocket)}',
                         if (refreshment > 0)
                           'Refreshment ₹${_fmt(refreshment)}',
+                        if (food > 0) 'Food ₹${_fmt(food)}',
+                        if (accommodation > 0) 'Accommodation ₹${_fmt(accommodation)}',
                         if (hotel > 0) 'Hotel ₹${_fmt(hotel)}',
                         if (meal > 0) 'Meal ₹${_fmt(meal)}',
                         if (_toDouble(item['other_amount']) > 0)
@@ -617,6 +626,59 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
             .showSnackBar(SnackBar(content: Text('Error: $e')));
       }
     }
+  }
+
+  void _showClaimImagePreview(String imageUrl) {
+    // Normalise the URL just like ExpenseScreen does for remote attachments.
+    final url = imageUrl.replaceAll('\\/', '/').replaceAll('"', '').trim();
+    final extension = Uri.tryParse(url)?.path.split('.').last.toLowerCase();
+    if (extension == 'pdf') {
+      launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+      return;
+    }
+    showDialog(
+      context: context,
+      builder: (_) => Dialog(
+        backgroundColor: Colors.transparent,
+        insetPadding: const EdgeInsets.all(10),
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            InteractiveViewer(
+              child: getCorsImage(url, fit: BoxFit.contain,
+                  headers: _authToken != null
+                      ? {'Authorization': 'Bearer $_authToken'}
+                      : null),
+            ),
+            // Top-right: Download + Close
+            Positioned(
+              top: 10,
+              right: 10,
+              child: Row(
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.download_rounded,
+                        color: Colors.white, size: 28),
+                    tooltip: 'Download',
+                    onPressed: () async {
+                      final uri = Uri.tryParse(url);
+                      if (uri != null && await canLaunchUrl(uri)) {
+                        await launchUrl(uri,
+                            mode: LaunchMode.externalApplication);
+                      }
+                    },
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close, color: Colors.white, size: 30),
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _daBadge(String type) {
@@ -819,7 +881,8 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
       'Award'          : Colors.amber,
       'Patrol Charges' : Colors.deepPurple,
     };
-    final type  = claim['claim_type'] ?? 'Misc';
+    final savedType = claim['claim_type']?.toString() ?? 'Misc';
+    final type = savedType == 'Patrol Charges' ? 'Petrol' : savedType;
     final icon  = icons[type]  ?? Icons.receipt;
     final color = claimColors[type] ?? Colors.grey;
 
@@ -845,10 +908,32 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
             ),
             title: Text(type,
                 style: GoogleFonts.poppins(fontWeight: FontWeight.w600, fontSize: 14)),
-            subtitle: Text(
-              claim['bill_attachment'] != null ? 'Bill attached' : 'No bill uploaded',
-              style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
-            ),
+            subtitle: claim['bill_attachment'] != null
+                // Bill exists
+                ? GestureDetector(
+                    onTap: () => _showClaimImagePreview(
+                        claim['bill_attachment'].toString()),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.attach_file,
+                            size: 12, color: Colors.green.shade600),
+                        const SizedBox(width: 3),
+                        Text(
+                          'Bill attached — tap to view',
+                          style: TextStyle(
+                              fontSize: 11,
+                              color: Colors.green.shade600,
+                              decoration: TextDecoration.underline),
+                        ),
+                      ],
+                    ),
+                  )
+                : Text(
+                    'No bill uploaded',
+                    style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
+                  ),
+
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -1184,6 +1269,28 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
       }
     }
 
+    final Map<int, String> dayTypeMap = {};
+    try {
+      final calData = await ApiService().getCalendarStatus(
+          _selectedMonth.month, _selectedMonth.year);
+      final daysList = calData['days'] as List? ?? [];
+      for (final d in daysList) {
+        final dayNum = d['day'] as int?;
+        final type = (d['type'] ?? '').toString().toLowerCase();
+        final label = (d['label'] ?? '').toString().trim();
+        if (dayNum != null && type != 'open' && type.isNotEmpty) {
+
+          final displayLabel = label.isNotEmpty
+              ? label
+              : type[0].toUpperCase() + type.substring(1);
+          dayTypeMap[dayNum] = displayLabel;
+        }
+      }
+    } catch (_) {
+      // Non-fatal: continue PDF generation without holiday markers.
+    }
+    // ──────────────────────────────────────────────────────────────────────────
+
     final daysInMonth = DateTime(_selectedMonth.year, _selectedMonth.month + 1, 0).day;
 
     double colTotalFare = 0;
@@ -1257,10 +1364,10 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
         } else if (daType == 'EX') {
           exHqAllow = daAmt;
         } else if (daType == 'EX_OS' || daType == 'EX-OS') {
-          exOsAllow = pocket > 0 ? pocket : (daAmt - hotel - meal);
+          exOsAllow = daAmt;
           if (exOsAllow < 0) exOsAllow = 0;
         } else if (daType == 'OS') {
-          osAllow = pocket > 0 ? pocket : (daAmt - hotel - meal);
+          osAllow = daAmt;
           if (osAllow < 0) osAllow = 0;
         } else if (daType == 'MEETING') {
           meetingAllow = daAmt;
@@ -1278,7 +1385,16 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
           }
         }
 
-        rowTotal = fare + hqAllow + exHqAllow + osAllow + exOsAllow + osReturnAllow + pocket + refreshment + hotel + meal + meetingAllow + otherAmt;
+        rowTotal = expenseComponentTotal(exp);
+        final food = _toDouble(exp['food_allowance']);
+        final accommodation = expenseAccommodation(exp);
+        final allowanceRemarks = [
+          if (food > 0) 'Food allowance: Rs. ${_fmt(food)}',
+          if (accommodation > 0) 'Accommodation: Rs. ${_fmt(accommodation)}',
+        ];
+        if (allowanceRemarks.isNotEmpty) {
+          remarks = [...allowanceRemarks, if (remarks.isNotEmpty) remarks].join('. ');
+        }
 
         colTotalFare        += fare;
         colTotalHq          += hqAllow;
@@ -1312,7 +1428,7 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
 
       tableData.add([
         day.toString(),
-        townWorked,
+        exp == null ? (dayTypeMap[day] ?? townWorked) : townWorked,
         docVisits > 0 ? docVisits.toString() : "",
         chemVisits > 0 ? chemVisits.toString() : "",
         fromTown,
@@ -1505,6 +1621,16 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
                 ...List.generate(daysInMonth, (index) {
                   final row = tableData[index];
                   final isEven = index % 2 == 0;
+                  if (expenseByDay[index + 1] == null &&
+                      dayTypeMap.containsKey(index + 1)) {
+                    return pw.TableRow(
+                      decoration: const pw.BoxDecoration(
+                          color: PdfColor.fromInt(0xFFFFF8E1)),
+                      children: List.generate(tableHeaders.length, (column) =>
+                          cell(column == 0 ? row[0] : column == 1 ? row[1] : '',
+                              bold: column < 2, fontSize: 7.0)),
+                    );
+                  }
                   return pw.TableRow(
                     decoration: pw.BoxDecoration(
                       color: isEven ? PdfColors.grey50 : PdfColors.white,
@@ -1828,20 +1954,8 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
   // pocket + refreshment + hotel + meal) instead of trusting _summary['grand_total'],
   // which omits pocket_allowance/refreshment_allowance/hotel_amount/meal_amount
   // for entries where an admin override split the DA into those components.
-  double _computeDailyExpenseTotal() {
-    double total = 0;
-    for (final e in _expenses) {
-      final item = e as Map<String, dynamic>;
-      total += _toDouble(item['da_amount']) +
-          _toDouble(item['ta_amount']) +
-          _toDouble(item['other_amount']) +
-          _toDouble(item['pocket_allowance']) +
-          _toDouble(item['refreshment_allowance']) +
-          _toDouble(item['hotel_amount']) +
-          _toDouble(item['meal_amount']);
-    }
-    return total;
-  }
+  double _computeDailyExpenseTotal() => _expenses.fold<double>(
+      0, (total, item) => total + expenseComponentTotal(Map<String, dynamic>.from(item)));
 
   double _toDouble(dynamic v) => double.tryParse(v?.toString() ?? '0') ?? 0.0;
 
@@ -2303,8 +2417,30 @@ class _AddClaimSheetState extends State<_AddClaimSheet> {
       widget.onSuccess();
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text('Error: $e')));
+        String errorMsg = e.toString();
+        if (errorMsg.startsWith('Exception: ')) {
+          errorMsg = errorMsg.substring('Exception: '.length);
+        }
+        try {
+          final decoded = jsonDecode(errorMsg);
+          if (decoded is Map && decoded.containsKey('message')) {
+            errorMsg = decoded['message'];
+          }
+        } catch (_) {}
+
+        showDialog(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Claim Failed'),
+            content: Text(errorMsg),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('OK', style: TextStyle(color: Colors.red)),
+              )
+            ],
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _isSubmitting = false);

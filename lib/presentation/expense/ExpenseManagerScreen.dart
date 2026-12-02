@@ -2,10 +2,18 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import '../../data/services/api_service.dart';
+import '../../utils/expense_values.dart';
 import '../widgets/subordinate_search_sheet.dart';
 
 class ExpenseManagerScreen extends StatefulWidget {
-  const ExpenseManagerScreen({super.key});
+  final int? initialEmployeeId;
+  final String? initialMonth;
+
+  const ExpenseManagerScreen({
+    super.key,
+    this.initialEmployeeId,
+    this.initialMonth,
+  });
 
   @override
   State<ExpenseManagerScreen> createState() => _ExpenseManagerScreenState();
@@ -35,6 +43,17 @@ class _ExpenseManagerScreenState extends State<ExpenseManagerScreen>
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
+
+    if (widget.initialMonth != null) {
+      try {
+        final parts = widget.initialMonth!.split('-');
+        if (parts.length == 2 &&
+            int.parse(parts[1]) >= 1 && int.parse(parts[1]) <= 12) {
+          _selectedMonth = DateTime(int.parse(parts[0]), int.parse(parts[1]));
+        }
+      } catch (_) {}
+    }
+
     _loadSubordinates();
   }
 
@@ -47,7 +66,24 @@ class _ExpenseManagerScreenState extends State<ExpenseManagerScreen>
   Future<void> _loadSubordinates() async {
     try {
       final subs = await ApiService().getSubordinatesUpload();
-      if (mounted) setState(() { _subordinates = subs; _isLoadingSubs = false; });
+      if (!mounted) return;
+
+      if (widget.initialEmployeeId != null) {
+        try {
+          _selectedSub = subs.firstWhere((sub) => sub['id'] == widget.initialEmployeeId.toString());
+        } catch (_) {}
+      }
+
+      if (mounted) {
+        setState(() {
+          _subordinates = subs;
+          _isLoadingSubs = false;
+        });
+
+        if (_selectedSub != null) {
+          _loadExpenses();
+        }
+      }
     } catch (_) {
       if (mounted) setState(() => _isLoadingSubs = false);
     }
@@ -469,9 +505,9 @@ class _ExpenseManagerScreenState extends State<ExpenseManagerScreen>
         final refreshment = _toDouble(e['refreshment_allowance']);
         final hotel       = _toDouble(e['hotel_amount']);
         final meal        = _toDouble(e['meal_amount']);
-        final total  = _toDouble(e['total_amount']) > 0
-            ? _toDouble(e['total_amount'])
-            : (daAmt + taAmt + otherAmt + pocket + refreshment + hotel + meal);
+        final food = _toDouble(e['food_allowance']);
+        final accommodation = expenseAccommodation(e);
+        final total = expenseTotal(e);
         final mode   = e['mode_of_travel']?.toString() ?? '';
         final km     = _toDouble(e['ta_distance']);
         final from   = e['from_location']?.toString() ?? '';
@@ -568,6 +604,12 @@ class _ExpenseManagerScreenState extends State<ExpenseManagerScreen>
                   _detailRow(Icons.local_cafe_outlined,
                       'Refreshment Allowance', refreshment,
                       iconColor: Colors.green),
+                if (food > 0)
+                  _detailRow(Icons.restaurant_outlined, 'Food Allowance', food,
+                      iconColor: Colors.orange),
+                if (accommodation > 0)
+                  _detailRow(Icons.hotel_outlined, 'Accommodation Allowance', accommodation,
+                      iconColor: Colors.indigo),
                 if (hotel > 0)
                   _detailRow(Icons.hotel_outlined, 'Hotel/Stay', hotel,
                       iconColor: Colors.brown),
