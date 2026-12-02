@@ -1,8 +1,7 @@
 // Firebase Messaging Service Worker
-// Project: zorvia-cc840
-// Firebase JS SDK version: 10.13.0
-// This version aligns with firebase_core ^3.6.0 / firebase_messaging ^15.1.3
-// which depend on Firebase JS SDK ~10.x.
+// Project: aurobindo-e72af
+// Firebase JS SDK version: 12.18.0
+// Aligns with firebase_core_web 3.11.0 (supportedFirebaseJsSdkVersion = 12.18.0).
 //
 // This file handles BACKGROUND push messages when the Flutter Web app is not
 // in the foreground. Flutter's own flutter_service_worker.js handles caching
@@ -10,18 +9,18 @@
 //
 // Registration is done in web/index.html via navigator.serviceWorker.register().
 
-importScripts('https://www.gstatic.com/firebasejs/10.13.0/firebase-app-compat.js');
-importScripts('https://www.gstatic.com/firebasejs/10.13.0/firebase-messaging-compat.js');
+importScripts('https://www.gstatic.com/firebasejs/12.18.0/firebase-app-compat.js');
+importScripts('https://www.gstatic.com/firebasejs/12.18.0/firebase-messaging-compat.js');
 
 // Firebase Web configuration — matches firebase_options.dart
 firebase.initializeApp({
-  apiKey: 'AIzaSyAtgGLEga4ludFAnoT6o1UCjHxPx469ZxM',
-  authDomain: 'fir-sfa-notification.firebaseapp.com',
-  projectId: 'fir-sfa-notification',
-  storageBucket: 'fir-sfa-notification.firebasestorage.app',
-  messagingSenderId: '706778349853',
-  appId: '1:706778349853:web:c631b3839dbd722164a1f4',
-  measurementId: 'G-C9HZ9WCRF9'
+  apiKey: 'AIzaSyAp0baOEdMUSX8Rb4vuNofCgNONnkA4jLE',
+  authDomain: 'aurobindo-e72af.firebaseapp.com',
+  projectId: 'aurobindo-e72af',
+  storageBucket: 'aurobindo-e72af.firebasestorage.app',
+  messagingSenderId: '773281831134',
+  appId: '1:773281831134:web:7b3d6efa5a31c9da7d8a4f',
+  measurementId: 'G-5B5BMQ92R7'
 });
 
 const messaging = firebase.messaging();

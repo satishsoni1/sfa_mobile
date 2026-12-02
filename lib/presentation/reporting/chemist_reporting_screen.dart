@@ -40,7 +40,7 @@ class _ChemistReportingScreenState extends State<ChemistReportingScreen> {
   final FocusNode _productSearchFocus = FocusNode();
   final FocusNode _remarkFocusNode = FocusNode();
 
-  final Color _primaryColor = const Color(0xFF4A148C);
+  final Color _primaryColor = const Color(0xFF0B8482);
 
   int get _totalOrderPob => _uiProducts
       .where((p) => p['isSelected'] == true)

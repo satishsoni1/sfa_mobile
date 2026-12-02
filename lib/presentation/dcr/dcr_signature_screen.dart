@@ -15,7 +15,7 @@ class DcrSignatureScreen extends StatefulWidget {
 }
 
 class _DcrSignatureScreenState extends State<DcrSignatureScreen> {
-  static const _purple = Color(0xFF4A148C);
+  static const _purple = Color(0xFF0B8482);
 
   late final SignatureController _controller;
   bool _saving = false;

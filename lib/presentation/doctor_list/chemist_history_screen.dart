@@ -25,7 +25,7 @@ class ChemistHistoryScreen extends StatefulWidget {
 class _ChemistHistoryScreenState extends State<ChemistHistoryScreen> {
   bool _isLoading = true;
   List<dynamic> _history = [];
-  final Color _primaryColor = const Color(0xFF4A148C); // Teal theme
+  final Color _primaryColor = const Color(0xFF0B8482); 
 
   @override
   void initState() {

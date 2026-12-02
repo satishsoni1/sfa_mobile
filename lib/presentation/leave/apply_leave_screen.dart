@@ -63,7 +63,7 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
         return Theme(
           data: Theme.of(context).copyWith(
             colorScheme: const ColorScheme.light(
-              primary: Color(0xFF4A148C),
+              primary: Color(0xFF0B8482),
               onPrimary: Colors.white,
             ),
           ),
@@ -131,7 +131,7 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
       backgroundColor: Colors.white,
       appBar: AppBar(
         title: Text("Apply Leave", style: GoogleFonts.poppins()),
-        backgroundColor: const Color(0xFF4A148C),
+        backgroundColor: const Color(0xFF0B8482),
       ),
       body: _isLoadingMeta
           ? const Center(child: CircularProgressIndicator())
@@ -163,10 +163,10 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
                                   vertical: 12,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: Colors.purple.shade50,
+                                  color: const Color(0xFFE0F2F1),
                                   borderRadius: BorderRadius.circular(12),
                                   border: Border.all(
-                                    color: Colors.purple.shade100,
+                                    color: const Color(0xFFB2DFDB),
                                   ),
                                 ),
                                 child: Column(
@@ -175,7 +175,7 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
                                       b['head'] ?? 'Type',
                                       style: const TextStyle(
                                         fontWeight: FontWeight.bold,
-                                        color: Color(0xFF4A148C),
+                                        color: Color(0xFF0B8482),
                                         fontSize: 12,
                                       ),
                                     ),
@@ -230,7 +230,7 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
                         children: [
                           const Icon(
                             Icons.calendar_month,
-                            color: Color(0xFF4A148C),
+                            color: Color(0xFF0B8482),
                           ),
                           const SizedBox(width: 12),
                           Text(
@@ -252,7 +252,7 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
                         width: 24,
                         child: Checkbox(
                           value: _isHalfDay,
-                          activeColor: const Color(0xFF4A148C),
+                          activeColor: const Color(0xFF0B8482),
                           onChanged: (v) => setState(() => _isHalfDay = v!),
                         ),
                       ),
@@ -284,7 +284,7 @@ class _ApplyLeaveScreenState extends State<ApplyLeaveScreen> {
                     child: ElevatedButton(
                       onPressed: _isSubmitting ? null : _submit,
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF4A148C),
+                        backgroundColor: const Color(0xFF0B8482),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(8),
                         ),

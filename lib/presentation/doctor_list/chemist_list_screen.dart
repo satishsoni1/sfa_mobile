@@ -32,7 +32,7 @@ class _ChemistListScreenState extends State<ChemistListScreen> {
   dynamic _selectedSubordinate; // Null means "Myself"
   final ApiService _api = ApiService();
 
-  final Color _primaryColor = const Color(0xFF4A148C);
+  final Color _primaryColor = const Color(0xFF0B8482);
 
   @override
   void initState() {

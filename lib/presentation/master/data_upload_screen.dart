@@ -197,7 +197,7 @@ class _DataUploadScreenState extends State<DataUploadScreen> {
               ListTile(
                 leading: const Icon(
                   Icons.local_hospital,
-                  color: Color(0xFF4A148C),
+                  color: Color(0xFF0B8482),
                 ),
                 title: Text(
                   "Doctors Master Data",
@@ -213,7 +213,7 @@ class _DataUploadScreenState extends State<DataUploadScreen> {
               ),
             if (_chemistFile != null)
               ListTile(
-                leading: const Icon(Icons.storefront, color: Color(0xFF4A148C)),
+                leading: const Icon(Icons.storefront, color: Color(0xFF0B8482)),
                 title: Text(
                   "Chemist Master Data",
                   style: GoogleFonts.poppins(),
@@ -243,12 +243,12 @@ class _DataUploadScreenState extends State<DataUploadScreen> {
             },
             child: Text(
               "View Uploaded Data",
-              style: GoogleFonts.poppins(color: const Color(0xFF4A148C)),
+              style: GoogleFonts.poppins(color: const Color(0xFF0B8482)),
             ),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF4A148C),
+              backgroundColor: const Color(0xFF0B8482),
             ),
             onPressed: () => Navigator.pop(context),
             child: Text(
@@ -296,7 +296,7 @@ class _DataUploadScreenState extends State<DataUploadScreen> {
       searchTokensOf: (s) => SubordinateSearchSheet.extractSearchTokens(s),
       imageUrlOf: (s) => SubordinateSearchSheet.extractPhoto(s),
       isSelected: (s) => s['id'] == _selectedSubordinate,
-      primaryColor: const Color(0xFF4A148C),
+      primaryColor: const Color(0xFF0B8482),
       title: 'Select Subordinate',
       onSelect: (sub) {
         if (sub == null) return;
@@ -316,7 +316,7 @@ class _DataUploadScreenState extends State<DataUploadScreen> {
           'Data Upload',
           style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
         ),
-        backgroundColor: const Color(0xFF4A148C),
+        backgroundColor: const Color(0xFF0B8482),
         elevation: 0,
         // --- App Bar Button for quick access to view data ---
         actions: [
@@ -341,7 +341,7 @@ class _DataUploadScreenState extends State<DataUploadScreen> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const CircularProgressIndicator(color: Color(0xFF4A148C)),
+                  const CircularProgressIndicator(color: Color(0xFF0B8482)),
                   const SizedBox(height: 16),
                   Text(
                     "Parsing Excel files & Validating...",
@@ -413,7 +413,7 @@ class _DataUploadScreenState extends State<DataUploadScreen> {
                                   width: 16,
                                   child: CircularProgressIndicator(
                                     strokeWidth: 2,
-                                    color: Color(0xFF4A148C),
+                                    color: Color(0xFF0B8482),
                                   ),
                                 ),
                                 const SizedBox(width: 16),
@@ -463,7 +463,7 @@ class _DataUploadScreenState extends State<DataUploadScreen> {
                                   ),
                                   const Icon(
                                     Icons.search,
-                                    color: Color(0xFF4A148C),
+                                    color: Color(0xFF0B8482),
                                   ),
                                 ],
                               ),
@@ -500,7 +500,7 @@ class _DataUploadScreenState extends State<DataUploadScreen> {
                     height: 55,
                     child: ElevatedButton.icon(
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF4A148C),
+                        backgroundColor: const Color(0xFF0B8482),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
                         ),
@@ -526,7 +526,7 @@ class _DataUploadScreenState extends State<DataUploadScreen> {
                     child: OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
                         side: const BorderSide(
-                          color: Color(0xFF4A148C),
+                          color: Color(0xFF0B8482),
                           width: 1.5,
                         ),
                         shape: RoundedRectangleBorder(
@@ -535,12 +535,12 @@ class _DataUploadScreenState extends State<DataUploadScreen> {
                       ),
                       icon: const Icon(
                         Icons.folder_shared,
-                        color: Color(0xFF4A148C),
+                        color: Color(0xFF0B8482),
                       ),
                       label: Text(
                         "VIEW UPLOADED DATA",
                         style: GoogleFonts.poppins(
-                          color: const Color(0xFF4A148C),
+                          color: const Color(0xFF0B8482),
                           fontWeight: FontWeight.bold,
                           letterSpacing: 1,
                         ),
@@ -606,7 +606,7 @@ class _DataUploadScreenState extends State<DataUploadScreen> {
                     Icon(
                       icon,
                       size: 40,
-                      color: hasFile ? Colors.green : const Color(0xFF4A148C),
+                      color: hasFile ? Colors.green : const Color(0xFF0B8482),
                     ),
                     const SizedBox(height: 12),
                     Text(
@@ -805,7 +805,7 @@ class _SubordinateSearchSheetState extends State<_SubordinateSearchSheet> {
                     hintStyle: GoogleFonts.poppins(color: Colors.grey),
                     prefixIcon: const Icon(
                       Icons.search,
-                      color: Color(0xFF4A148C),
+                      color: Color(0xFF0B8482),
                     ),
                     filled: true,
                     fillColor: Colors.grey.shade100,
@@ -836,11 +836,11 @@ class _SubordinateSearchSheetState extends State<_SubordinateSearchSheet> {
                       return ListTile(
                         leading: CircleAvatar(
                           backgroundColor: const Color(
-                            0xFF4A148C,
+                            0xFF0B8482,
                           ).withOpacity(0.1),
                           child: const Icon(
                             Icons.person,
-                            color: Color(0xFF4A148C),
+                            color: Color(0xFF0B8482),
                           ),
                         ),
                         title: Text(

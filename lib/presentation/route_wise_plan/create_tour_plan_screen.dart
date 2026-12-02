@@ -47,7 +47,7 @@ class _CreateRouteTourPlanScreenState extends State<CreateRouteTourPlanScreen> {
     'Transit',
   ];
 
-  final Color _primaryColor = const Color(0xFF2E3192);
+  final Color _primaryColor = const Color(0xFF0B8482);
   List<Map<String, dynamic>> _availableAreas = [];
   bool _isLoadingAreas = true;
 

@@ -1,14 +1,16 @@
-import 'package:flutter/foundation.dart' show kIsWeb, debugPrint;
+import 'dart:async';
+import 'dart:convert';
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, debugPrint, kIsWeb;
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:http/http.dart' as http;
-import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:zforce/data/services/api_service.dart';
 
 /// FCM Web VAPID public key.
 const String _kWebVapidPublicKey =
-    'BCvycA-IWy1DGUjXjV74sIHOTMuOhuG_ZdgnTZWtjuoqV2VqdELEFo76pxy3iLjZPp-MK1IpUh_CBZlU0I7rMsw';
+    'BBkWxqG9uwKlZHsa3bIuFwXE1ch-WSFRm1cVXSVOFveZkb9SG9hprYiF2Om5I-qcKkmUgQOJ8CZyIc2XK1C1DSA';
 
 /// SharedPreferences key for cached FCM token
 const String _kFcmTokenCacheKey = 'fcm_token_cached';
@@ -39,6 +41,11 @@ class FcmNotificationService {
   static final FcmNotificationService instance = FcmNotificationService._internal();
 
   bool _initialized = false;
+  StreamSubscription<String>? _tokenRefreshSub;
+  StreamSubscription<RemoteMessage>? _foregroundMessageSub;
+
+  String get _platformName =>
+      kIsWeb ? 'web' : defaultTargetPlatform.name.toLowerCase();
 
   // ─────────────────────────────────────────────────────────────────────────
   // PUBLIC API
@@ -100,23 +107,36 @@ class FcmNotificationService {
     }
   }
 
-  /// Call this during logout to disassociate the token from the current user.
+  /// Call this during logout to disassociate the token from the current user
+  /// and delete the active FCM token from Firebase.
   Future<void> onLogout({required String authToken}) async {
-    
+    await _tokenRefreshSub?.cancel();
+    _tokenRefreshSub = null;
+    await _foregroundMessageSub?.cancel();
+    _foregroundMessageSub = null;
+
     try {
       final prefs = await SharedPreferences.getInstance();
       final cachedToken = prefs.getString(_kFcmTokenCacheKey);
-      if (cachedToken == null || cachedToken.isEmpty) return;
-
-      await _deleteTokenFromBackend(
-        fcmToken: cachedToken,
-        authToken: authToken,
-      );
-      await prefs.remove(_kFcmTokenCacheKey);
-      _initialized = false;
-      debugPrint('[FCM] Token removed on logout.');
+      if (cachedToken != null && cachedToken.isNotEmpty) {
+        await _deleteTokenFromBackend(
+          fcmToken: cachedToken,
+          authToken: authToken,
+        );
+        await prefs.remove(_kFcmTokenCacheKey);
+        debugPrint('[FCM] Backend token removed on logout.');
+      }
     } catch (e) {
       debugPrint('[FCM] Logout token removal error: $e');
+    }
+
+    try {
+      await FirebaseMessaging.instance.deleteToken();
+      debugPrint('[FCM] Firebase token deleted on logout.');
+    } catch (e) {
+      debugPrint('[FCM] Firebase token deletion error: $e');
+    } finally {
+      _initialized = false;
     }
   }
 
@@ -158,7 +178,9 @@ class FcmNotificationService {
         return null;
       }
 
-      debugPrint('[FCM] Token generated: ${token.substring(0, 20)}...');
+      final preview =
+          token.length > 20 ? '${token.substring(0, 20)}...' : token;
+      debugPrint('[FCM] Token generated: $preview');
       return token;
     } catch (e) {
       debugPrint('[FCM] Token generation error: $e');
@@ -186,7 +208,7 @@ class FcmNotificationService {
         },
         body: jsonEncode({
           'fcm_token': fcmToken,
-          'platform': 'web',
+          'platform': _platformName,
           'employee_code': employeeCode,
         }),
       );
@@ -222,7 +244,7 @@ class FcmNotificationService {
         },
         body: jsonEncode({
           'fcm_token': newToken,
-          'platform': 'web',
+          'platform': _platformName,
           'employee_code': employeeCode,
         }),
       );
@@ -253,7 +275,7 @@ class FcmNotificationService {
           'Accept': 'application/json',
           'Authorization': 'Bearer $authToken',
         },
-        body: jsonEncode({'fcm_token': fcmToken, 'platform': 'web'}),
+        body: jsonEncode({'fcm_token': fcmToken, 'platform': _platformName}),
       );
 
       debugPrint('[FCM] Token deletion response: ${response.statusCode}');
@@ -268,7 +290,8 @@ class FcmNotificationService {
     required String authToken,
     required String employeeCode,
   }) {
-    FirebaseMessaging.instance.onTokenRefresh.listen(
+    _tokenRefreshSub?.cancel();
+    _tokenRefreshSub = FirebaseMessaging.instance.onTokenRefresh.listen(
       (newToken) async {
         debugPrint('[FCM] Token refreshed by FCM.');
         await _refreshTokenOnBackend(
@@ -288,7 +311,8 @@ class FcmNotificationService {
   void _listenForForegroundMessages(
     void Function(RemoteMessage message)? onMessage,
   ) {
-    FirebaseMessaging.onMessage.listen(
+    _foregroundMessageSub?.cancel();
+    _foregroundMessageSub = FirebaseMessaging.onMessage.listen(
       (RemoteMessage message) {
         debugPrint(
           '[FCM] Foreground message received. '

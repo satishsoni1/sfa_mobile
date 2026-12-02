@@ -25,7 +25,7 @@ class _CallReportScreenState extends State<CallReportScreen> {
   Map<String, dynamic> _reportData = {};
 
   final ApiService _api = ApiService();
-  final Color _primaryColor = const Color(0xFF4A148C);
+  final Color _primaryColor = const Color(0xFF0B8482);
   final Color _bgColor = const Color(0xFFF4F6F9);
 
   @override
@@ -812,7 +812,7 @@ class _SubordinateSearchSheetState extends State<_SubordinateSearchSheet> {
     return ListTile(
       leading: CircleAvatar(
         backgroundColor: isSelected
-            ? const Color(0xFF4A148C)
+            ? const Color(0xFF0B8482)
             : Colors.grey.shade200,
         child: Icon(
           Icons.person,
@@ -826,7 +826,7 @@ class _SubordinateSearchSheetState extends State<_SubordinateSearchSheet> {
         ),
       ),
       trailing: isSelected
-          ? const Icon(Icons.check_circle, color: Color(0xFF4A148C))
+          ? const Icon(Icons.check_circle, color: Color(0xFF0B8482))
           : null,
       onTap: () {
         widget.onSelect(sub);

@@ -13,7 +13,7 @@ class DoctorBrandScreen extends StatefulWidget {
 
 class _DoctorBrandScreenState extends State<DoctorBrandScreen>
     with SingleTickerProviderStateMixin {
-  static const _purple = Color(0xFF4A148C);
+  static const _purple = Color(0xFF0B8482);
 
   late TabController _tabController;
   final _searchCtrl = TextEditingController();
@@ -339,7 +339,7 @@ class _DoctorBrandScreenState extends State<DoctorBrandScreen>
               background: Container(
                 decoration: const BoxDecoration(
                   gradient: LinearGradient(
-                    colors: [Color(0xFF4A148C), Color(0xFF6A1B9A)],
+                    colors: [Color(0xFF0B8482), Color(0xFF075E5D)],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   ),
@@ -842,7 +842,7 @@ class _DoctorBrandScreenState extends State<DoctorBrandScreen>
                       fontSize: 20,
                       color: _purple)),
               Text('Brand${brandCount == 1 ? '' : 's'}',
-                  style: TextStyle(fontSize: 9, color: Colors.purple.shade400)),
+                  style: const TextStyle(fontSize: 9, color: Color(0xFF075E5D))),
             ]),
           ),
         ],

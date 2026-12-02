@@ -31,7 +31,7 @@ class _AddChemistScreenState extends State<AddChemistScreen> {
   String? _selectedTerritoryType;
   final List<String> _territoryTypes = ['HQ', 'EX HQ', 'OS', 'EX OS'];
 
-  final Color _primaryColor = const Color(0xFF4A148C); // Chemist Teal Theme
+  final Color _primaryColor = const Color(0xFF0B8482); // Chemist Teal Theme
   final Color _bgColor = const Color(0xFFF4F6F9);
 
   @override

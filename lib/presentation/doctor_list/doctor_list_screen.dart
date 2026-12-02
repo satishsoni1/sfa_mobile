@@ -115,7 +115,7 @@ class _DoctorListScreenState extends State<DoctorListScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFFF5F7FA),
       appBar: AppBar(
-        backgroundColor: const Color(0xFF4A148C),
+        backgroundColor: const Color(0xFF0B8482),
         elevation: 0,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -158,7 +158,7 @@ class _DoctorListScreenState extends State<DoctorListScreen> {
           Container(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
             decoration: const BoxDecoration(
-              color: Color(0xFF4A148C),
+              color: Color(0xFF0B8482),
               borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
             ),
             child: Column(
@@ -177,7 +177,7 @@ class _DoctorListScreenState extends State<DoctorListScreen> {
                     hintStyle: TextStyle(color: Colors.grey.shade500),
                     prefixIcon: const Icon(
                       Icons.search,
-                      color: Color(0xFF4A148C),
+                      color: Color(0xFF0B8482),
                     ),
                     filled: true,
                     fillColor: Colors.white,
@@ -206,7 +206,7 @@ class _DoctorListScreenState extends State<DoctorListScreen> {
                         _buildSectionHeader(
                           "PLANNED VISITS",
                           Icons.gps_fixed,
-                          const Color(0xFF4A148C),
+                          const Color(0xFF0B8482),
                         ),
                         ...plannedDoctors.map(
                           (doc) => _buildDoctorCard(doc, isPlanned: true),
@@ -348,7 +348,7 @@ class _DoctorListScreenState extends State<DoctorListScreen> {
               if (isPlanned)
                 Container(
                   width: 4,
-                  color: isReported ? Colors.green : const Color(0xFFCE93D8),
+                  color: isReported ? Colors.green : const Color(0xFF80CBC4),
                 ),
 
               // 2. MAIN CONTENT
@@ -383,7 +383,7 @@ class _DoctorListScreenState extends State<DoctorListScreen> {
                               backgroundColor: isReported
                                   ? Colors.green.shade50
                                   : (isPlanned
-                                      ? Colors.purple.shade50
+                                      ? const Color(0xFFE0F2F1)
                                       : Colors.grey.shade100),
                               child: isReported
                                   ? const Icon(Icons.check, color: Colors.green)
@@ -391,7 +391,7 @@ class _DoctorListScreenState extends State<DoctorListScreen> {
                                       initials,
                                       style: TextStyle(
                                         color: isPlanned
-                                            ? const Color(0xFF4A148C)
+                                            ? const Color(0xFF0B8482)
                                             : Colors.grey.shade700,
                                         fontWeight: FontWeight.bold,
                                       ),
@@ -463,7 +463,7 @@ class _DoctorListScreenState extends State<DoctorListScreen> {
                                       doc.specialization,
                                       style: GoogleFonts.poppins(
                                         fontSize: 11,
-                                        color: const Color(0xFF4A148C),
+                                        color: const Color(0xFF0B8482),
                                         fontWeight: FontWeight.w500,
                                       ),
                                     ),

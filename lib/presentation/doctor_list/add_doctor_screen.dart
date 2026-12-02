@@ -40,7 +40,7 @@ class _AddDoctorScreenState extends State<AddDoctorScreen> {
   bool _isSaving = false;
 
   final List<String> _territoryTypes = ['HQ', 'EX HQ', 'OS', 'EX OS'];
-  final Color _primaryColor = const Color(0xFF4A148C); // Doctor Purple Theme
+  final Color _primaryColor = const Color(0xFF0B8482); 
 
   @override
   void initState() {

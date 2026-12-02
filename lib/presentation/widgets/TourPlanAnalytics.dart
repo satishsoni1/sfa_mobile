@@ -78,7 +78,7 @@ class TourPlanAnalytics extends StatelessWidget {
             value: coverage,
             strokeWidth: 10,
             backgroundColor: Colors.grey.shade100,
-            valueColor: const AlwaysStoppedAnimation(Color(0xFF2E3192)),
+            valueColor: const AlwaysStoppedAnimation(Color(0xFF0B8482)),
           ),
           Center(
             child: Column(
@@ -89,7 +89,7 @@ class TourPlanAnalytics extends StatelessWidget {
                   style: GoogleFonts.poppins(
                     fontSize: 20,
                     fontWeight: FontWeight.bold,
-                    color: const Color(0xFF2E3192),
+                    color: const Color(0xFF0B8482),
                   ),
                 ),
                 Text(

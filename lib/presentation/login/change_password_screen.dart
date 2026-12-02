@@ -55,7 +55,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
 
   @override
   Widget build(BuildContext context) {
-    const primaryColor = Color(0xFF4A148C);
+    const primaryColor = Color(0xFF0B8482);
 
     return Scaffold(
       backgroundColor: Colors.white,

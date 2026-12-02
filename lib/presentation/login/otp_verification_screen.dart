@@ -16,7 +16,7 @@ class OtpVerificationScreen extends StatefulWidget {
 class _OtpVerificationScreenState extends State<OtpVerificationScreen> {
   final _otpController = TextEditingController();
   bool _isLoading = false;
-  final Color _primaryColor = const Color(0xFF4A148C);
+  final Color _primaryColor = const Color(0xFF0B8482);
 
   // Resend Timer Logic
   int _resendTimer = 60;

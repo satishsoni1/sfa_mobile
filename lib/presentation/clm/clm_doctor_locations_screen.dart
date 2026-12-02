@@ -19,7 +19,7 @@ class ClmDoctorLocationsScreen extends StatefulWidget {
 }
 
 class _ClmDoctorLocationsScreenState extends State<ClmDoctorLocationsScreen> {
-  static const _purple = Color(0xFF4A148C);
+  static const _purple = Color(0xFF0B8482);
   static const int _maxLocations = 3;
 
   final _geo = ClmGeoService();

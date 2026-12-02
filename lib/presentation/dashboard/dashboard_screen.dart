@@ -70,9 +70,10 @@ class DashboardScreen extends StatefulWidget {
   State<DashboardScreen> createState() => _DashboardScreenState();
 }
 
-class _DashboardScreenState extends State<DashboardScreen> {
+class _DashboardScreenState extends State<DashboardScreen>
+    with WidgetsBindingObserver {
   // --- APP VERSION (Update this manually before every new build) ---
-  static const String CURRENT_APP_VERSION = "1.0.75";
+  static const String CURRENT_APP_VERSION = "1.0.79";
 
   // --- STATE ---
   bool _isCheckedIn = false;
@@ -86,8 +87,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   String _expClaimed = "0";
   String _expPending = "0";
 
-  // DCR Requests (notification inbox)
   List<Map<String, dynamic>> _dcrRequests = [];
+  int _todayVisitCount = 0;
   bool _isFetchingDcrSheet = false;
   // Execution Report (Mini Card)
   Map<String, dynamic> _executionData = {};
@@ -100,8 +101,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   String _elapsedTime = "00:00";
 
   // --- COLORS ---
-  final Color primaryColor = const Color(0xFF4A148C);
-  final Color accentColor = const Color(0xFF7B1FA2);
+  final Color primaryColor = const Color(0xFF0B8482);
+  final Color accentColor = const Color(0xFF075E5D);
   final Color bgColor = const Color(0xFFF4F6F9);
 
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
@@ -109,6 +110,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadInitialData();
     });
@@ -119,7 +121,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      _fetchDcrRequests(ApiService());
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     super.dispose();
   }
@@ -325,11 +335,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
     try {
       final user = Provider.of<AuthProvider>(context, listen: false).user;
       if (user == null) return;
-      final requests = await api.fetchDcrRequests(employeeId: user.employeeId);
+      final result = await api.fetchDcrRequestsData(employeeId: user.employeeId);
       if (!mounted) return;
-      setState(() => _dcrRequests = requests);
+      setState(() {
+        _dcrRequests = result.requests;
+        _todayVisitCount = result.totalDrCallsToday;
+      });
     } catch (_) {
-      // Silently ignore — notification badge simply stays at 0
+      // Silently ignore — keep previous counts on transient failure
     }
   }
 
@@ -642,7 +655,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       width: double.infinity,
       decoration: BoxDecoration(
         gradient: LinearGradient(
-          colors: [primaryColor, const Color(0xFF6A1B9A)],
+          colors: [primaryColor, accentColor],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
@@ -1088,7 +1101,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _buildVisitsOverview() {
-    final visitCount = Provider.of<ReportProvider>(context).visitCount;
+    // Driven by data.dcr_access.total_dr_calls_today from /dcr/requests
+    final visitCount = _todayVisitCount;
     final notifCount = _dcrRequests.length;
     return IntrinsicHeight(
       child: Row(
@@ -1896,7 +1910,7 @@ class _DcrRequestsSheet extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF4A148C).withOpacity(0.10),
+                    color: primaryColor.withOpacity(0.10),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Icon(

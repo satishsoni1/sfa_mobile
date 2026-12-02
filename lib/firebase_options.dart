@@ -1,4 +1,4 @@
-// Firebase Project: zorvia-cc840
+// Firebase Project: aurobindo-e72af
 import 'package:firebase_core/firebase_core.dart' show FirebaseOptions;
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb, TargetPlatform;
 
@@ -23,23 +23,23 @@ class DefaultFirebaseOptions {
     }
   }
 
-  /// Firebase Web configuration for project: zorvia-cc840
+  /// Firebase configuration for project: aurobindo-e72af
 
   static const FirebaseOptions web = FirebaseOptions(
-    apiKey: 'AIzaSyAtgGLEga4ludFAnoT6o1UCjHxPx469ZxM',
-    appId: '1:706778349853:web:c631b3839dbd722164a1f4',
-    messagingSenderId: '706778349853',
-    projectId: 'fir-sfa-notification',
-    authDomain: 'fir-sfa-notification.firebaseapp.com',
-    storageBucket: 'fir-sfa-notification.firebasestorage.app',
-    measurementId: 'G-C9HZ9WCRF9',
+    apiKey: 'AIzaSyAp0baOEdMUSX8Rb4vuNofCgNONnkA4jLE',
+    appId: '1:773281831134:web:7b3d6efa5a31c9da7d8a4f',
+    messagingSenderId: '773281831134',
+    projectId: 'aurobindo-e72af',
+    authDomain: 'aurobindo-e72af.firebaseapp.com',
+    storageBucket: 'aurobindo-e72af.firebasestorage.app',
+    measurementId: 'G-5B5BMQ92R7',
   );
 
-  static const FirebaseOptions android = FirebaseOptions(
-    apiKey: 'AIzaSyAWtav_QGNjKU5uHVID_hfS608GtxeFn3c',
-    appId: '1:706778349853:android:042f3cea499b054864a1f4',
-    messagingSenderId: '706778349853',
-    projectId: 'fir-sfa-notification',
-    storageBucket: 'fir-sfa-notification.firebasestorage.app',
+static const FirebaseOptions android = FirebaseOptions(
+    apiKey: 'AIzaSyBCUTk77piX0FDIyZS86-nkAodh2iV9eG4',
+    appId: '1:773281831134:android:fbedb3b36ce43b367d8a4f',
+    messagingSenderId: '773281831134',
+    projectId: 'aurobindo-e72af',
+    storageBucket: 'aurobindo-e72af.firebasestorage.app',
   );
 }

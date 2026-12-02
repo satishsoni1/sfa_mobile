@@ -61,7 +61,7 @@ class _NfwReportScreenState extends State<NfwReportScreen> {
           "Non-Field Work",
           style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
         ),
-        backgroundColor: const Color(0xFF4A148C),
+        backgroundColor: const Color(0xFF0B8482),
         elevation: 0,
       ),
       body: _isLoading
@@ -94,7 +94,7 @@ class _NfwReportScreenState extends State<NfwReportScreen> {
             ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: _navigateToAddScreen,
-        backgroundColor: const Color(0xFF4A148C),
+        backgroundColor: const Color(0xFF0B8482),
         icon: const Icon(Icons.add, color: Colors.white),
         label: Text(
           "NEW REPORT",
@@ -132,7 +132,7 @@ class _NfwReportScreenState extends State<NfwReportScreen> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
-                color: const Color(0xFF4A148C).withOpacity(0.1),
+                color: const Color(0xFF0B8482).withOpacity(0.1),
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Column(
@@ -142,7 +142,7 @@ class _NfwReportScreenState extends State<NfwReportScreen> {
                     style: GoogleFonts.poppins(
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
-                      color: const Color(0xFF4A148C),
+                      color: const Color(0xFF0B8482),
                     ),
                   ),
                   Text(
@@ -150,7 +150,7 @@ class _NfwReportScreenState extends State<NfwReportScreen> {
                     style: GoogleFonts.poppins(
                       fontSize: 10,
                       fontWeight: FontWeight.w600,
-                      color: const Color(0xFF4A148C),
+                      color: const Color(0xFF0B8482),
                     ),
                   ),
                 ],
@@ -301,7 +301,7 @@ class _AddNfwReportScreenState extends State<AddNfwReportScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text("New Report", style: GoogleFonts.poppins()),
-        backgroundColor: const Color(0xFF4A148C),
+        backgroundColor: const Color(0xFF0B8482),
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(24.0),
@@ -311,18 +311,19 @@ class _AddNfwReportScreenState extends State<AddNfwReportScreen> {
             _buildLabel("Report Date"),
             InkWell(
               onTap: () async {
+                final now = DateTime.now();
                 DateTime? picked = await showDatePicker(
                   context: context,
                   initialDate: _selectedDate,
                   firstDate: DateTime(2023),
-                  lastDate: DateTime.now(),
+                  lastDate: DateTime(now.year + 5, 12, 31),
                 );
                 if (picked != null) setState(() => _selectedDate = picked);
               },
               child: _buildInputContainer(
                 child: Row(
                   children: [
-                    const Icon(Icons.calendar_today, color: Color(0xFF4A148C)),
+                    const Icon(Icons.calendar_today, color: Color(0xFF0B8482)),
                     const SizedBox(width: 12),
                     Text(
                       DateFormat('dd MMMM yyyy').format(_selectedDate),
@@ -376,7 +377,7 @@ class _AddNfwReportScreenState extends State<AddNfwReportScreen> {
               child: ElevatedButton(
                 onPressed: _isLoading ? null : _submit,
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF4A148C),
+                  backgroundColor: const Color(0xFF0B8482),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8),
                   ),

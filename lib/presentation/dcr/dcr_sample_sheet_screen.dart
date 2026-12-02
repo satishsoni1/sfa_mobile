@@ -38,7 +38,7 @@ class DcrSampleSheetScreen extends StatefulWidget {
 }
 
 class _DcrSampleSheetScreenState extends State<DcrSampleSheetScreen> {
-  static const _purple = Color(0xFF4A148C);
+  static const _purple = Color(0xFF0B8482);
 
   // productId → quantity for added items
   final List<_SampleEntry> _entries = [];

@@ -31,8 +31,8 @@ class _TourPlanScreenState extends State<TourPlanScreen> {
   final ApiService _api = ApiService();
 
   // --- Theme Colors ---
-  final Color _primaryColor = const Color(0xFF2E3192); // Deep Blue
-  final Color _accentColor = const Color(0xFF1BFFFF); // Cyan Accent
+  final Color _primaryColor = const Color(0xFF0B8482); // Aqua / Teal
+  final Color _accentColor = const Color(0xFFF26E2B); // Orange Accent
   final Color _bgColor = const Color(0xFFF4F6F9);
   final Color _pendingColor = const Color(0xFFFFA726);
   final Color _approvedColor = const Color(0xFF66BB6A);
@@ -511,7 +511,7 @@ class _TourPlanScreenState extends State<TourPlanScreen> {
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: [_primaryColor, const Color(0xFF512DA8)],
+              colors: [_primaryColor, const Color(0xFF075E5D)],
             ),
           ),
           child: Column(

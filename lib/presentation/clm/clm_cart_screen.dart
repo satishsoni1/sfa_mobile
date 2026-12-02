@@ -15,7 +15,7 @@ class ClmCartScreen extends StatefulWidget {
 }
 
 class _ClmCartScreenState extends State<ClmCartScreen> {
-  static const _purple = Color(0xFF4A148C);
+  static const _purple = Color(0xFF0B8482);
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -300,7 +300,7 @@ class _CartBrandCard extends StatefulWidget {
 }
 
 class _CartBrandCardState extends State<_CartBrandCard> {
-  static const _purple = Color(0xFF4A148C);
+  static const _purple = Color(0xFF0B8482);
   bool _expanded = true;
 
   @override
@@ -452,7 +452,7 @@ class _AddBrandSheet extends StatefulWidget {
 }
 
 class _AddBrandSheetState extends State<_AddBrandSheet> {
-  static const _purple = Color(0xFF4A148C);
+  static const _purple = Color(0xFF0B8482);
   String _search = '';
 
   @override
@@ -581,7 +581,7 @@ class _BrandTile extends StatelessWidget {
       required this.inCart,
       required this.onToggle});
 
-  static const _purple = Color(0xFF4A148C);
+  static const _purple = Color(0xFF0B8482);
 
   @override
   Widget build(BuildContext context) {

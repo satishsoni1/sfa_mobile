@@ -51,7 +51,7 @@ class _CreateTourPlanScreenState extends State<CreateTourPlanScreen> {
   bool _isLoading = true;
   bool _isSaving = false;
 
-  final Color _primaryColor = const Color(0xFF4A148C);
+  final Color _primaryColor = const Color(0xFF0B8482);
   final Color _plannedColor = const Color(
     0xFFE8F5E9,
   ); // Light Green for existing plans

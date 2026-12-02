@@ -16,8 +16,8 @@ class DcrRcpaMatrixScreen extends StatefulWidget {
 }
 
 class _DcrRcpaMatrixScreenState extends State<DcrRcpaMatrixScreen> {
-  static const _teal = Color(0xFF00695C);
-  static const _purple = Color(0xFF4A148C);
+  static const _teal = Color(0xFF0B8482);
+  static const _purple = Color(0xFFC94F12);
 
   // doctorId → list of _RcpaBrandRow
   final Map<int, List<_RcpaBrandRow>> _matrix = {};

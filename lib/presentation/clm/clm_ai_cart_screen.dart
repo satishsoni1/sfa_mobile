@@ -40,7 +40,7 @@ class ClmAiCartScreen extends StatefulWidget {
 
 class _ClmAiCartScreenState extends State<ClmAiCartScreen>
     with TickerProviderStateMixin {
-  static const _purple = Color(0xFF4A148C);
+  static const _purple = Color(0xFF0B8482);
   static const _aiBlue = Color(0xFF0277BD);
   static const _manualGreen = Color(0xFF2E7D32);
 
@@ -1176,9 +1176,9 @@ class _HighlightCard extends StatelessWidget {
       case AiHighlightType.overdueVisit:
         return const Color(0xFFBF360C);
       case AiHighlightType.productAffinity:
-        return const Color(0xFF4A148C);
+        return const Color(0xFF0B8482);
       case AiHighlightType.competitor:
-        return const Color(0xFF00695C);
+        return const Color(0xFFC94F12);
       default:
         return const Color(0xFF1565C0);
     }
@@ -1269,7 +1269,7 @@ class _AiBrandCard extends StatelessWidget {
   });
 
   Color get _rankColor {
-    if (rank == 1) return const Color(0xFF4A148C);
+    if (rank == 1) return const Color(0xFF0B8482);
     if (rank == 2) return const Color(0xFF1565C0);
     return Colors.grey.shade600;
   }
@@ -1408,7 +1408,7 @@ class _AiBrandCard extends StatelessWidget {
                     style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.bold,
-                        color: Color(0xFF4A148C))),
+                        color: Color(0xFF0B8482))),
                 Text('slides',
                     style: TextStyle(
                         fontSize: 9, color: Colors.grey.shade500)),
@@ -1737,7 +1737,7 @@ class _AddableTile extends StatelessWidget {
   const _AddableTile(
       {required this.item, required this.added, required this.onAdd});
 
-  static const _purple = Color(0xFF4A148C);
+  static const _purple = Color(0xFF0B8482);
 
   @override
   Widget build(BuildContext context) {

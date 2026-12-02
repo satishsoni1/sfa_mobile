@@ -1,13 +1,13 @@
 {
   "project_info": {
-    "project_number": "706778349853",
-    "project_id": "fir-sfa-notification",
-    "storage_bucket": "fir-sfa-notification.firebasestorage.app"
+    "project_number": "773281831134",
+    "project_id": "aurobindo-e72af",
+    "storage_bucket": "aurobindo-e72af.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:706778349853:android:042f3cea499b054864a1f4",
+        "mobilesdk_app_id": "1:773281831134:android:fbedb3b36ce43b367d8a4f",
         "android_client_info": {
           "package_name": "in.globalspace.vodoclm_pro_aurobindo"
         }
@@ -15,7 +15,7 @@
       "oauth_client": [],
       "api_key": [
         {
-          "current_key": "AIzaSyAWtav_QGNjKU5uHVID_hfS608GtxeFn3c"
+          "current_key": "AIzaSyBCUTk77piX0FDIyZS86-nkAodh2iV9eG4"
         }
       ],
       "services": {

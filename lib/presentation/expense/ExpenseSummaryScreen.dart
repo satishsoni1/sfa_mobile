@@ -85,7 +85,7 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
       appBar: AppBar(
         title: Text('Expense Manager',
             style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
-        backgroundColor: const Color(0xFF4A148C),
+        backgroundColor: const Color(0xFF0B8482),
         foregroundColor: Colors.white,
         elevation: 0,
         actions: [
@@ -116,7 +116,7 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
       floatingActionButton: _isLoading
           ? null
           : FloatingActionButton(
-              backgroundColor: const Color(0xFF4A148C),
+              backgroundColor: const Color(0xFF0B8482),
               onPressed: () {
                 if (_tabController.index == 0) {
                   Navigator.push(
@@ -148,7 +148,7 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           IconButton(
-            icon: const Icon(Icons.chevron_left, color: Color(0xFF4A148C)),
+            icon: const Icon(Icons.chevron_left, color: Color(0xFF0B8482)),
             onPressed: () => _changeMonth(-1),
           ),
           Text(
@@ -157,7 +157,7 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
           ),
           IconButton(
             icon: Icon(Icons.chevron_right,
-                color: isCurrentMonth ? Colors.grey.shade300 : const Color(0xFF4A148C)),
+                color: isCurrentMonth ? Colors.grey.shade300 : const Color(0xFF0B8482)),
             onPressed: isCurrentMonth ? null : () => _changeMonth(1),
           ),
         ],
@@ -174,18 +174,24 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
     // override split the DA into those components — leaving the server total
     // short of the sum shown on each daily card.
     double totalDa = 0, totalTa = 0, totalOther = 0;
-    double totalPocket = 0, totalHotel = 0, totalMeal = 0;
+    double totalPocket = 0, totalRefreshment = 0, totalHotel = 0, totalMeal = 0;
     for (final e in _expenses) {
       final item = e as Map<String, dynamic>;
       totalDa += _toDouble(item['da_amount']);
       totalTa += _toDouble(item['ta_amount']);
       totalOther += _toDouble(item['other_amount']);
       totalPocket += _toDouble(item['pocket_allowance']);
+      totalRefreshment += _toDouble(item['refreshment_allowance']);
       totalHotel += _toDouble(item['hotel_amount']);
       totalMeal += _toDouble(item['meal_amount']);
     }
-    final grandTotal =
-        totalDa + totalTa + totalOther + totalPocket + totalHotel + totalMeal;
+    final grandTotal = totalDa +
+        totalTa +
+        totalOther +
+        totalPocket +
+        totalRefreshment +
+        totalHotel +
+        totalMeal;
     final claimsTotal = _monthlyClaims.fold<double>(
         0, (sum, c) => sum + _toDouble(c['amount']));
 
@@ -194,14 +200,14 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
         gradient: const LinearGradient(
-          colors: [Color(0xFF4A148C), Color(0xFF7B1FA2)],
+          colors: [Color(0xFF0B8482), Color(0xFF075E5D)],
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
         ),
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
           BoxShadow(
-              color: Colors.purple.withValues(alpha: 0.3),
+              color: const Color(0xFF0B8482).withValues(alpha: 0.3),
               blurRadius: 16,
               offset: const Offset(0, 6))
         ],
@@ -292,6 +298,9 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
               _statItem('TA', totalTa, Icons.directions_car_outlined),
               if (totalPocket > 0)
                 _statItem('Pocket', totalPocket, Icons.wallet_outlined),
+              if (totalRefreshment > 0)
+                _statItem('Refreshment', totalRefreshment,
+                    Icons.local_cafe_outlined),
               if (totalHotel > 0)
                 _statItem('Hotel', totalHotel, Icons.hotel_outlined),
               if (totalMeal > 0)
@@ -358,9 +367,9 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
       color: Colors.white,
       child: TabBar(
         controller: _tabController,
-        labelColor: const Color(0xFF4A148C),
+        labelColor: const Color(0xFF0B8482),
         unselectedLabelColor: Colors.grey,
-        indicatorColor: const Color(0xFF4A148C),
+        indicatorColor: const Color(0xFF0B8482),
         labelStyle: GoogleFonts.poppins(fontWeight: FontWeight.w600, fontSize: 13),
         tabs: [
           Tab(text: 'Daily (${_expenses.length})'),
@@ -394,12 +403,14 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
     final date = DateTime.tryParse(item['expense_date'] ?? '') ?? DateTime.now();
     final daType = (item['da_type'] ?? 'HQ').toString().toUpperCase();
     final pocket = _toDouble(item['pocket_allowance']);
+    final refreshment = _toDouble(item['refreshment_allowance']);
     final hotel = _toDouble(item['hotel_amount']);
     final meal = _toDouble(item['meal_amount']);
     final total = _toDouble(item['da_amount']) +
         _toDouble(item['ta_amount']) +
         _toDouble(item['other_amount']) +
         pocket +
+        refreshment +
         hotel +
         meal;
     final fromLoc = (item['from_location'] ?? item['start_location'] ?? '').toString();
@@ -427,7 +438,7 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
                 width: 50,
                 height: 50,
                 decoration: BoxDecoration(
-                  color: isLocked ? Colors.grey.shade100 : const Color(0xFFEDE7F6),
+                  color: isLocked ? Colors.grey.shade100 : const Color(0xFFE0F2F1),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: Column(
@@ -437,11 +448,11 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
                         style: TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 18,
-                            color: isLocked ? Colors.grey : const Color(0xFF4A148C))),
+                            color: isLocked ? Colors.grey : const Color(0xFF0B8482))),
                     Text(DateFormat('MMM').format(date),
                         style: TextStyle(
                             fontSize: 9,
-                            color: isLocked ? Colors.grey : Colors.purple.shade400)),
+                            color: isLocked ? Colors.grey : const Color(0xFF075E5D))),
                   ],
                 ),
               ),
@@ -458,7 +469,7 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
                             style: GoogleFonts.poppins(
                                 fontWeight: FontWeight.bold,
                                 fontSize: 15,
-                                color: const Color(0xFF4A148C))),
+                                color: const Color(0xFF0B8482))),
                       ],
                     ),
                     const SizedBox(height: 4),
@@ -467,6 +478,8 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
                         'DA ₹${_fmt(_toDouble(item['da_amount']))}',
                         'TA ${_fmt(_toDouble(item['ta_distance']))}km ₹${_fmt(_toDouble(item['ta_amount']))}',
                         if (pocket > 0) 'Pocket ₹${_fmt(pocket)}',
+                        if (refreshment > 0)
+                          'Refreshment ₹${_fmt(refreshment)}',
                         if (hotel > 0) 'Hotel ₹${_fmt(hotel)}',
                         if (meal > 0) 'Meal ₹${_fmt(meal)}',
                         if (_toDouble(item['other_amount']) > 0)
@@ -543,7 +556,7 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
               ],
               Icon(
                 isLocked ? Icons.lock_outline : Icons.edit_outlined,
-                color: isLocked ? Colors.grey.shade400 : Colors.purple.shade300,
+                color: isLocked ? Colors.grey.shade400 : const Color(0xFF0B8482),
                 size: 18,
               ),
             ],
@@ -610,7 +623,7 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
     final map = {
       'OS': [Colors.red.shade50, Colors.red.shade700],
       'EX': [Colors.orange.shade50, Colors.orange.shade700],
-      'HQ': [const Color(0xFFEDE7F6), const Color(0xFF4A148C)],
+      'HQ': [const Color(0xFFE0F2F1), const Color(0xFF0B8482)],
     };
     final colors = map[type] ?? [Colors.grey.shade100, Colors.grey.shade600];
     return Container(
@@ -852,7 +865,7 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
                 Text('₹${_fmt(_toDouble(claim['amount']))}',
                     style: GoogleFonts.poppins(
                         fontWeight: FontWeight.bold,
-                        color: const Color(0xFF4A148C),
+                        color: const Color(0xFF0B8482),
                         fontSize: 15)),
                 if (!_isSubmitted) ...[
                   const SizedBox(width: 6),
@@ -1000,7 +1013,7 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
         width: double.infinity,
         child: ElevatedButton.icon(
           style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xFF4A148C),
+            backgroundColor: const Color(0xFF0B8482),
             foregroundColor: Colors.white,
             padding: const EdgeInsets.symmetric(vertical: 15),
             shape:
@@ -1105,7 +1118,7 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
               onPressed: () => Navigator.pop(ctx),
               child: const Text('Cancel')),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF4A148C)),
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0B8482)),
             onPressed: () async {
               Navigator.pop(ctx);
               try {
@@ -1181,6 +1194,7 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
     double colTotalExOs = 0;
     double colTotalOsReturn = 0;
     double colTotalPocket = 0;
+    double colTotalRefreshment = 0;
     double colTotalHotel = 0;
     double colTotalMeal = 0;
     double colTotalRowTotal = 0;
@@ -1188,6 +1202,7 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
     int colTotalChemVisits = 0;
     double colTotalOther = 0;
 
+    const int remarksColIndex = 19;
     final List<List<String>> tableData = [];
     for (int day = 1; day <= daysInMonth; day++) {
       final exp = expenseByDay[day];
@@ -1199,6 +1214,7 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
       double exOsAllow = 0;
       double osReturnAllow = 0;
       double pocket = 0;
+      double refreshment = 0;
       double hotel = 0;
       double meal = 0;
       double rowTotal = 0;
@@ -1215,6 +1231,7 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
         final daType = (exp['da_type'] ?? '').toString().toUpperCase();
         final daAmt = _toDouble(exp['da_amount']);
         pocket = _toDouble(exp['pocket_allowance']);
+        refreshment = _toDouble(exp['refreshment_allowance']);
         hotel = _toDouble(exp['hotel_amount']);
         meal = _toDouble(exp['meal_amount']);
         fare = _toDouble(exp['ta_amount']);
@@ -1261,22 +1278,23 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
           }
         }
 
-        rowTotal = fare + hqAllow + exHqAllow + osAllow + exOsAllow + osReturnAllow + pocket + hotel + meal + meetingAllow + otherAmt;
+        rowTotal = fare + hqAllow + exHqAllow + osAllow + exOsAllow + osReturnAllow + pocket + refreshment + hotel + meal + meetingAllow + otherAmt;
 
-        colTotalFare       += fare;
-        colTotalHq         += hqAllow;
-        colTotalExHq       += exHqAllow;
-        colTotalOs         += osAllow;
-        colTotalExOs       += exOsAllow;
-        colTotalOsReturn   += osReturnAllow;
-        colTotalMeeting    += meetingAllow;
-        colTotalPocket     += pocket;
-        colTotalHotel      += hotel;
-        colTotalMeal       += meal;
-        colTotalRowTotal   += rowTotal;
-        colTotalDocVisits  += docVisits;
-        colTotalChemVisits += chemVisits;
-        colTotalOther      += otherAmt;
+        colTotalFare        += fare;
+        colTotalHq          += hqAllow;
+        colTotalExHq        += exHqAllow;
+        colTotalOs          += osAllow;
+        colTotalExOs        += exOsAllow;
+        colTotalOsReturn    += osReturnAllow;
+        colTotalMeeting     += meetingAllow;
+        colTotalPocket      += pocket;
+        colTotalRefreshment += refreshment;
+        colTotalHotel       += hotel;
+        colTotalMeal        += meal;
+        colTotalRowTotal    += rowTotal;
+        colTotalDocVisits   += docVisits;
+        colTotalChemVisits  += chemVisits;
+        colTotalOther       += otherAmt;
 
         
         if (otherAmt > 0) {
@@ -1286,7 +1304,7 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
         // Remarks can accumulate unbounded across multiple admin overrides;
         // an overlong string here makes a single PDF table row taller than
         // one page, which MultiPage can never satisfy (TooManyPagesException).
-        const maxRemarksLen = 100;
+        const maxRemarksLen = 300;
         if (remarks.length > maxRemarksLen) {
           remarks = '${remarks.substring(0, maxRemarksLen)}…';
         }
@@ -1308,6 +1326,7 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
         meetingAllow > 0 ? _fmt(meetingAllow) : "",
         otherAmt > 0 ? _fmt(otherAmt) : "",
         pocket > 0 ? _fmt(pocket) : "",
+        refreshment > 0 ? _fmt(refreshment) : "",
         hotel > 0 ? _fmt(hotel) : "",
         meal > 0 ? _fmt(meal) : "",
         rowTotal > 0 ? _fmt(rowTotal) : "",
@@ -1363,10 +1382,10 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
       'Meeting Allow',
       'Other Rs.',
       'Pocket Allow',
+      'Refreshment',
       'Hotel Stay',
       'Meal Rs.',
       'Total Rs.',
-      'REMARKS',
     ];
 
     pw.Widget cell(String text, {
@@ -1402,7 +1421,7 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
             pw.Center(
               child: pw.Column(
                 children: [
-                  pw.Text('DEMO TOUR EXPENSE STATEMENT', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10, color: const PdfColor.fromInt(0xFF4A148C))),
+                  pw.Text('DEMO TOUR EXPENSE STATEMENT', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10, color: const PdfColor.fromInt(0xFF0B8482))),
                   pw.SizedBox(height: 1),
                   pw.Text('DIVISION: ${division.toUpperCase()}  |  ZONE: ${(_summary['zone'] ?? 'ZF').toString().toUpperCase()}  |  STATUS: ${_isSubmitted ? "SUBMITTED" : "PENDING"}',
                       style: pw.TextStyle(fontSize: 7.0, fontWeight: pw.FontWeight.bold, color: PdfColors.grey700)),
@@ -1469,14 +1488,14 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
                 12: const pw.FixedColumnWidth(35), // Meeting Allow
                 13: const pw.FixedColumnWidth(35), // Other Rs.
                 14: const pw.FixedColumnWidth(35), // Pocket Allow
-                15: const pw.FixedColumnWidth(40), // Hotel Stay
-                16: const pw.FixedColumnWidth(35), // Meal
-                17: const pw.FixedColumnWidth(50), // Total Rs
-                18: const pw.FixedColumnWidth(85), // Remarks
+                15: const pw.FixedColumnWidth(40), // Refreshment
+                16: const pw.FixedColumnWidth(40), // Hotel Stay
+                17: const pw.FixedColumnWidth(35), // Meal
+                18: const pw.FixedColumnWidth(50), // Total Rs
               },
               children: [
                 pw.TableRow(
-                  decoration: const pw.BoxDecoration(color: PdfColor.fromInt(0xFF4A148C)),
+                  decoration: const pw.BoxDecoration(color: PdfColor.fromInt(0xFF0B8482)),
                   children: tableHeaders.map((h) => pw.Container(
                     alignment: pw.Alignment.center,
                     padding: const pw.EdgeInsets.symmetric(vertical: 2),
@@ -1508,13 +1527,13 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
                       cell(row[14], isNumber: true, fontSize: 7.0),
                       cell(row[15], isNumber: true, fontSize: 7.0),
                       cell(row[16], isNumber: true, fontSize: 7.0),
-                      cell(row[17], isNumber: true, bold: true, fontSize: 7.0),
-                      cell(row[18], fontSize: 4.5, maxLines: 4),
+                      cell(row[17], isNumber: true, fontSize: 7.0),
+                      cell(row[18], isNumber: true, bold: true, fontSize: 7.0),
                     ],
                   );
                 }),
                 pw.TableRow(
-                  decoration: const pw.BoxDecoration(color: PdfColors.purple50),
+                  decoration: const pw.BoxDecoration(color: const PdfColor.fromInt(0xFFE0F2F1)),
                   children: [
                     cell("TOTAL", bold: true, fontSize: 7.0),
                     cell("", fontSize: 7.0),
@@ -1531,10 +1550,10 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
                     cell(colTotalMeeting > 0 ? _fmt(colTotalMeeting) : "", bold: true, isNumber: true, fontSize: 7.0),
                     cell(colTotalOther > 0 ? _fmt(colTotalOther) : "", bold: true, isNumber: true, fontSize: 7.0),
                     cell(colTotalPocket > 0 ? _fmt(colTotalPocket) : "", bold: true, isNumber: true, fontSize: 7.0),
+                    cell(colTotalRefreshment > 0 ? _fmt(colTotalRefreshment) : "", bold: true, isNumber: true, fontSize: 7.0),
                     cell(colTotalHotel > 0 ? _fmt(colTotalHotel) : "", bold: true, isNumber: true, fontSize: 7.0),
                     cell(colTotalMeal > 0 ? _fmt(colTotalMeal) : "", bold: true, isNumber: true, fontSize: 7.0),
                     cell(colTotalRowTotal > 0 ? _fmt(colTotalRowTotal) : "", bold: true, isNumber: true, fontSize: 7.0),
-                    cell("", fontSize: 7.0),
                   ],
                 ),
               ],
@@ -1590,6 +1609,10 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
                       pw.SizedBox(height: 3),
                       pw.Table(
                         border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
+                        columnWidths: {
+                          0: const pw.FlexColumnWidth(3),
+                          1: const pw.FixedColumnWidth(55),
+                        },
                         children: [
                           pw.TableRow(
                             decoration: const pw.BoxDecoration(color: PdfColors.grey100),
@@ -1641,7 +1664,7 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
                             ],
                           ),
                           pw.TableRow(
-                            decoration: const pw.BoxDecoration(color: PdfColors.purple50),
+                            decoration: const pw.BoxDecoration(color: const PdfColor.fromInt(0xFFE0F2F1)),
                             children: [
                               pw.Padding(padding: const pw.EdgeInsets.all(1.5), child: pw.Text("TOTAL CLAIMS", style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 7.0))),
                               pw.Padding(padding: const pw.EdgeInsets.all(1.5), child: pw.Text(_fmt(claimsTotal), style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 7.0), textAlign: pw.TextAlign.right)),
@@ -1654,8 +1677,8 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
                       pw.Container(
                         padding: const pw.EdgeInsets.all(3),
                         decoration: pw.BoxDecoration(
-                          color: PdfColors.purple50,
-                          border: pw.Border.all(color: const PdfColor.fromInt(0xFF4A148C), width: 0.8),
+                          color: const PdfColor.fromInt(0xFFE0F2F1),
+                          border: pw.Border.all(color: const PdfColor.fromInt(0xFF0B8482), width: 0.8),
                           borderRadius: const pw.BorderRadius.all(pw.Radius.circular(3)),
                         ),
                         child: pw.Column(
@@ -1675,12 +1698,12 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
                                 pw.Text("Rs. ${_fmt(claimsTotal)}", style: pw.TextStyle(fontSize: 8.0, fontWeight: pw.FontWeight.bold)),
                               ],
                             ),
-                            pw.Divider(color: const PdfColor.fromInt(0xFF4A148C), thickness: 0.4, height: 3),
+                            pw.Divider(color: const PdfColor.fromInt(0xFF0B8482), thickness: 0.4, height: 3),
                             pw.Row(
                               mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                               children: [
-                                pw.Text("GRAND REIMBURSEMENT TOTAL:", style: pw.TextStyle(fontSize: 7.0, fontWeight: pw.FontWeight.bold, color: const PdfColor.fromInt(0xFF4A148C))),
-                                pw.Text("Rs. ${_fmt(overallReimbursementTotal)}", style: pw.TextStyle(fontSize: 8.0, fontWeight: pw.FontWeight.bold, color: const PdfColor.fromInt(0xFF4A148C))),
+                                pw.Text("GRAND REIMBURSEMENT TOTAL:", style: pw.TextStyle(fontSize: 7.0, fontWeight: pw.FontWeight.bold, color: const PdfColor.fromInt(0xFF0B8482))),
+                                pw.Text("Rs. ${_fmt(overallReimbursementTotal)}", style: pw.TextStyle(fontSize: 8.0, fontWeight: pw.FontWeight.bold, color: const PdfColor.fromInt(0xFF0B8482))),
                               ],
                             ),
                           ],
@@ -1691,6 +1714,104 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
                 ),
               ],
             ),
+            // ── Remarks Table — full width, below Monthly Claims Summary ──
+            ...() {
+              final remarksRows = tableData
+                  .where((row) => row[remarksColIndex].trim().isNotEmpty)
+                  .toList();
+              if (remarksRows.isEmpty) return <pw.Widget>[];
+              return [
+                pw.SizedBox(height: 8),
+                pw.Text(
+                  'REMARKS',
+                  style: pw.TextStyle(
+                    fontWeight: pw.FontWeight.bold,
+                    fontSize: 7.5,
+                    color: const PdfColor.fromInt(0xFF0B8482),
+                  ),
+                ),
+                pw.SizedBox(height: 3),
+                pw.Table(
+                  border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
+                  columnWidths: {
+                    0: const pw.FixedColumnWidth(40), // Date
+                    1: const pw.FlexColumnWidth(1),   // Remarks — full remaining width
+                  },
+                  children: [
+                    pw.TableRow(
+                      decoration: const pw.BoxDecoration(
+                        color: PdfColor.fromInt(0xFF0B8482),
+                      ),
+                      children: [
+                        pw.Container(
+                          alignment: pw.Alignment.center,
+                          padding: const pw.EdgeInsets.symmetric(vertical: 3, horizontal: 4),
+                          child: pw.Text(
+                            'DATE',
+                            style: pw.TextStyle(
+                              color: PdfColors.white,
+                              fontWeight: pw.FontWeight.bold,
+                              fontSize: 7.5,
+                            ),
+                          ),
+                        ),
+                        pw.Container(
+                          alignment: pw.Alignment.centerLeft,
+                          padding: const pw.EdgeInsets.symmetric(vertical: 3, horizontal: 4),
+                          child: pw.Text(
+                            'REMARKS',
+                            style: pw.TextStyle(
+                              color: PdfColors.white,
+                              fontWeight: pw.FontWeight.bold,
+                              fontSize: 7.5,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    ...remarksRows.asMap().entries.map((entry) {
+                      final i = entry.key;
+                      final row = entry.value;
+                      final isEven = i % 2 == 0;
+                      final dayNum = int.tryParse(row[0]) ?? 0;
+                      const months = [
+                        '', 'Jan', 'Feb', 'Mar', 'Apr', 'May',
+                        'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+                      ];
+                      final dateLabel = dayNum > 0
+                          ? '$dayNum ${months[_selectedMonth.month]}'
+                          : row[0];
+                      return pw.TableRow(
+                        decoration: pw.BoxDecoration(
+                          color: isEven ? PdfColors.grey50 : PdfColors.white,
+                        ),
+                        children: [
+                          pw.Padding(
+                            padding: const pw.EdgeInsets.symmetric(
+                                horizontal: 4, vertical: 3),
+                            child: pw.Text(
+                              dateLabel,
+                              style: pw.TextStyle(
+                                fontSize: 7.5,
+                                fontWeight: pw.FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                          pw.Padding(
+                            padding: const pw.EdgeInsets.symmetric(
+                                horizontal: 6, vertical: 3),
+                            child: pw.Text(
+                              row[remarksColIndex],
+                              style: const pw.TextStyle(fontSize: 7.5),
+                            ),
+                          ),
+                        ],
+                      );
+                    }),
+                  ],
+                ),
+              ];
+            }(),
       ],
     ),
   );
@@ -1704,9 +1825,9 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
   // ─── Helpers ──────────────────────────────────────────────────────────────────
 
   // Sums the daily expenses' actual amount fields (da + ta + other +
-  // pocket + hotel + meal) instead of trusting _summary['grand_total'],
-  // which omits pocket_allowance/hotel_amount/meal_amount for entries
-  // where an admin override split the DA into those components.
+  // pocket + refreshment + hotel + meal) instead of trusting _summary['grand_total'],
+  // which omits pocket_allowance/refreshment_allowance/hotel_amount/meal_amount
+  // for entries where an admin override split the DA into those components.
   double _computeDailyExpenseTotal() {
     double total = 0;
     for (final e in _expenses) {
@@ -1715,6 +1836,7 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
           _toDouble(item['ta_amount']) +
           _toDouble(item['other_amount']) +
           _toDouble(item['pocket_allowance']) +
+          _toDouble(item['refreshment_allowance']) +
           _toDouble(item['hotel_amount']) +
           _toDouble(item['meal_amount']);
     }
@@ -1935,7 +2057,7 @@ class _AddClaimSheetState extends State<_AddClaimSheet> {
               return ChoiceChip(
                 label: Row(mainAxisSize: MainAxisSize.min, children: [
                   Icon(_claimIcons[t] ?? Icons.receipt, size: 14,
-                      color: selected ? Colors.white : const Color(0xFF4A148C)),
+                      color: selected ? Colors.white : const Color(0xFF0B8482)),
                   const SizedBox(width: 4),
                   Text(t),
                 ]),
@@ -1950,11 +2072,11 @@ class _AddClaimSheetState extends State<_AddClaimSheet> {
                     }
                   });
                 },
-                selectedColor: const Color(0xFF4A148C),
+                selectedColor: const Color(0xFF0B8482),
                 labelStyle: TextStyle(
-                    color: selected ? Colors.white : const Color(0xFF4A148C),
+                    color: selected ? Colors.white : const Color(0xFF0B8482),
                     fontWeight: FontWeight.w600),
-                backgroundColor: const Color(0xFFEDE7F6),
+                backgroundColor: const Color(0xFFE0F2F1),
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8)),
               );
@@ -1968,30 +2090,30 @@ class _AddClaimSheetState extends State<_AddClaimSheet> {
                 : Container(
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFEDE7F6),
+                      color: const Color(0xFFE0F2F1),
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: const Color(0xFF4A148C).withValues(alpha: 0.3)),
+                      border: Border.all(color: const Color(0xFF0B8482).withValues(alpha: 0.3)),
                     ),
                     child: Row(
                       children: [
-                        const Icon(Icons.auto_awesome, color: Color(0xFF4A148C), size: 18),
+                        const Icon(Icons.auto_awesome, color: Color(0xFF0B8482), size: 18),
                         const SizedBox(width: 10),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text('Auto-fetched from your designation rate',
-                                  style: TextStyle(fontSize: 11, color: Colors.purple.shade400)),
+                                  style: TextStyle(fontSize: 11, color: const Color(0xFF075E5D))),
                               const SizedBox(height: 2),
                               Text('₹${_autoRate.toStringAsFixed(0)} / month',
                                   style: const TextStyle(
                                       fontWeight: FontWeight.bold,
                                       fontSize: 16,
-                                      color: Color(0xFF4A148C))),
+                                      color: Color(0xFF0B8482))),
                             ],
                           ),
                         ),
-                        Icon(Icons.lock_outline, color: Colors.purple.shade300, size: 18),
+                        Icon(Icons.lock_outline, color: const Color(0xFF0B8482), size: 18),
                       ],
                     ),
                   )
@@ -2025,7 +2147,7 @@ class _AddClaimSheetState extends State<_AddClaimSheet> {
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                 focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
-                    borderSide: const BorderSide(color: Color(0xFF4A148C))),
+                    borderSide: const BorderSide(color: Color(0xFF0B8482))),
               ),
             ),
           ],
@@ -2121,7 +2243,7 @@ class _AddClaimSheetState extends State<_AddClaimSheet> {
             width: double.infinity,
             child: ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF4A148C),
+                backgroundColor: const Color(0xFF0B8482),
                 foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(vertical: 15),
                 shape: RoundedRectangleBorder(

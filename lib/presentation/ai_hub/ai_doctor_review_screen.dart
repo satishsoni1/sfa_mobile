@@ -10,7 +10,7 @@ class AiDoctorReviewScreen extends StatefulWidget {
 
 class _AiDoctorReviewScreenState extends State<AiDoctorReviewScreen>
     with SingleTickerProviderStateMixin {
-  static const _purple = Color(0xFF6A1B9A);
+  static const _purple = Color(0xFF0B8482);
   late TabController _tab;
 
   @override

@@ -43,7 +43,7 @@ class _LeaveListScreenState extends State<LeaveListScreen> {
       backgroundColor: const Color(0xFFF8F9FD),
       appBar: AppBar(
         title: Text("Leave Management", style: GoogleFonts.poppins()),
-        backgroundColor: const Color(0xFF4A148C),
+        backgroundColor: const Color(0xFF0B8482),
         elevation: 0,
       ),
       floatingActionButton: FloatingActionButton.extended(
@@ -56,7 +56,7 @@ class _LeaveListScreenState extends State<LeaveListScreen> {
             _fetchLeaves(); // Refresh list on return
           }
         },
-        backgroundColor: const Color(0xFF4A148C),
+        backgroundColor: const Color(0xFF0B8482),
         icon: const Icon(Icons.add, color: Colors.white),
         label: Text(
           "APPLY LEAVE",

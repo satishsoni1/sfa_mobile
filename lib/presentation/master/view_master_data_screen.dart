@@ -57,7 +57,7 @@ class _ViewMasterDataScreenState extends State<ViewMasterDataScreen> {
             'Uploaded Master Data',
             style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
           ),
-          backgroundColor: const Color(0xFF4A148C),
+          backgroundColor: const Color(0xFF0B8482),
           elevation: 0,
           bottom: const TabBar(
             indicatorColor: Colors.white,
@@ -72,7 +72,7 @@ class _ViewMasterDataScreenState extends State<ViewMasterDataScreen> {
         ),
         body: _isLoading
             ? const Center(
-                child: CircularProgressIndicator(color: Color(0xFF4A148C)),
+                child: CircularProgressIndicator(color: Color(0xFF0B8482)),
               )
             : TabBarView(
                 children: [
@@ -147,10 +147,10 @@ class _ActualDataList extends StatelessWidget {
         // Remove expansion tile borders
         data: ThemeData().copyWith(dividerColor: Colors.transparent),
         child: ExpansionTile(
-          iconColor: const Color(0xFF4A148C),
+          iconColor: const Color(0xFF0B8482),
           leading: CircleAvatar(
-            backgroundColor: const Color(0xFF4A148C).withOpacity(0.1),
-            child: const Icon(Icons.medical_services, color: Color(0xFF4A148C)),
+            backgroundColor: const Color(0xFF0B8482).withOpacity(0.1),
+            child: const Icon(Icons.medical_services, color: Color(0xFF0B8482)),
           ),
           title: Text(
             item['doctor_name'] ?? 'Unknown Doctor',

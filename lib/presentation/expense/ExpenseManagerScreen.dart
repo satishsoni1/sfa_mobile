@@ -153,7 +153,7 @@ class _ExpenseManagerScreenState extends State<ExpenseManagerScreen>
       appBar: AppBar(
         title: Text('Team Expenses',
             style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
-        backgroundColor: const Color(0xFF4A148C),
+        backgroundColor: const Color(0xFF0B8482),
         foregroundColor: Colors.white,
         elevation: 0,
       ),
@@ -161,7 +161,7 @@ class _ExpenseManagerScreenState extends State<ExpenseManagerScreen>
         children: [
           // ── Subordinate + Month selectors ──
           Container(
-            color: const Color(0xFF4A148C),
+            color: const Color(0xFF0B8482),
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
             child: Column(
               children: [
@@ -193,7 +193,7 @@ class _ExpenseManagerScreenState extends State<ExpenseManagerScreen>
       searchTokensOf: (s) => SubordinateSearchSheet.extractSearchTokens(s),
       imageUrlOf: (s) => SubordinateSearchSheet.extractPhoto(s),
       isSelected: (s) => _selectedSub?['id'] == s['id'],
-      primaryColor: const Color(0xFF4A148C),
+      primaryColor: const Color(0xFF0B8482),
       title: 'Select Team Member',
       onSelect: (val) {
         if (val == null) return;
@@ -226,7 +226,7 @@ class _ExpenseManagerScreenState extends State<ExpenseManagerScreen>
     //     value: _selectedSub,
     //     isExpanded: true,
     //     underline: const SizedBox(),
-    //     dropdownColor: const Color(0xFF4A148C),
+    //     dropdownColor: const Color(0xFF0B8482),
     //     icon: const Icon(Icons.keyboard_arrow_down, color: Colors.white),
     //     hint: const Text('Select team member',
     //         style: TextStyle(color: Colors.white70, fontSize: 14)),
@@ -252,7 +252,7 @@ class _ExpenseManagerScreenState extends State<ExpenseManagerScreen>
       label: _selectedSub?['name'] ?? 'Select team member',
       hasSelection: _selectedSub != null,
       onDarkBackground: true,
-      primaryColor: const Color(0xFF4A148C),
+      primaryColor: const Color(0xFF0B8482),
       onTap: _showSubordinatePicker,
     );
   }
@@ -343,9 +343,9 @@ class _ExpenseManagerScreenState extends State<ExpenseManagerScreen>
                     children: [
                       TabBar(
                         controller: _tabController,
-                        labelColor: const Color(0xFF4A148C),
+                        labelColor: const Color(0xFF0B8482),
                         unselectedLabelColor: Colors.grey,
-                        indicatorColor: const Color(0xFF4A148C),
+                        indicatorColor: const Color(0xFF0B8482),
                         tabs: const [
                           Tab(text: 'Daily Expenses'),
                           Tab(text: 'Summary'),
@@ -413,7 +413,7 @@ class _ExpenseManagerScreenState extends State<ExpenseManagerScreen>
       ('DA', _toDouble(_summary['total_da']), Colors.purple),
       ('TA', _toDouble(_summary['total_ta']), Colors.teal),
       ('Other', _toDouble(_summary['total_other']), Colors.orange),
-      ('Total', _toDouble(_summary['total_amount']), const Color(0xFF4A148C)),
+      ('Total', _toDouble(_summary['total_amount']), const Color(0xFF0B8482)),
     ];
     return Row(
       children: items.map((item) {
@@ -465,12 +465,13 @@ class _ExpenseManagerScreenState extends State<ExpenseManagerScreen>
         final daAmt  = _toDouble(e['da_amount']);
         final taAmt  = _toDouble(e['ta_amount']);
         final otherAmt = _toDouble(e['other_amount']);
-        final pocket  = _toDouble(e['pocket_allowance']);
-        final hotel   = _toDouble(e['hotel_amount']);
-        final meal    = _toDouble(e['meal_amount']);
+        final pocket      = _toDouble(e['pocket_allowance']);
+        final refreshment = _toDouble(e['refreshment_allowance']);
+        final hotel       = _toDouble(e['hotel_amount']);
+        final meal        = _toDouble(e['meal_amount']);
         final total  = _toDouble(e['total_amount']) > 0
             ? _toDouble(e['total_amount'])
-            : (daAmt + taAmt + otherAmt + pocket + hotel + meal);
+            : (daAmt + taAmt + otherAmt + pocket + refreshment + hotel + meal);
         final mode   = e['mode_of_travel']?.toString() ?? '';
         final km     = _toDouble(e['ta_distance']);
         final from   = e['from_location']?.toString() ?? '';
@@ -479,7 +480,7 @@ class _ExpenseManagerScreenState extends State<ExpenseManagerScreen>
 
         final color = daType.contains('OS')
             ? Colors.red
-            : daType.contains('EX') ? Colors.orange : const Color(0xFF4A148C);
+            : daType.contains('EX') ? Colors.orange : const Color(0xFF0B8482);
 
         DateTime? parsedDate = DateTime.tryParse(date);
         final dayNum  = parsedDate != null ? DateFormat('d').format(parsedDate) : '?';
@@ -528,7 +529,7 @@ class _ExpenseManagerScreenState extends State<ExpenseManagerScreen>
                   style: GoogleFonts.poppins(
                       fontWeight: FontWeight.bold,
                       fontSize: 14,
-                      color: const Color(0xFF4A148C))),
+                      color: const Color(0xFF0B8482))),
               children: [
                 const Divider(height: 1),
                 const SizedBox(height: 8),
@@ -563,6 +564,10 @@ class _ExpenseManagerScreenState extends State<ExpenseManagerScreen>
                 if (pocket > 0)
                   _detailRow(Icons.wallet_outlined, 'Pocket Allowance', pocket,
                       iconColor: Colors.indigo),
+                if (refreshment > 0)
+                  _detailRow(Icons.local_cafe_outlined,
+                      'Refreshment Allowance', refreshment,
+                      iconColor: Colors.green),
                 if (hotel > 0)
                   _detailRow(Icons.hotel_outlined, 'Hotel/Stay', hotel,
                       iconColor: Colors.brown),
@@ -578,7 +583,7 @@ class _ExpenseManagerScreenState extends State<ExpenseManagerScreen>
                 Row(
                   children: [
                     const Icon(Icons.account_balance_wallet_outlined,
-                        size: 15, color: Color(0xFF4A148C)),
+                        size: 15, color: Color(0xFF0B8482)),
                     const SizedBox(width: 6),
                     const Expanded(
                         child: Text('Total',
@@ -588,7 +593,7 @@ class _ExpenseManagerScreenState extends State<ExpenseManagerScreen>
                         style: GoogleFonts.poppins(
                             fontWeight: FontWeight.bold,
                             fontSize: 14,
-                            color: const Color(0xFF4A148C))),
+                            color: const Color(0xFF0B8482))),
                   ],
                 ),
 
@@ -705,7 +710,7 @@ class _ExpenseManagerScreenState extends State<ExpenseManagerScreen>
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
           decoration: BoxDecoration(
             gradient: const LinearGradient(
-              colors: [Color(0xFF4A148C), Color(0xFF7B1FA2)],
+              colors: [Color(0xFF0B8482), Color(0xFF075E5D)],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),

@@ -161,7 +161,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         style: GoogleFonts.poppins(
                           fontSize: 18,
                           fontWeight: FontWeight.bold,
-                          color: const Color(0xFF4A148C),
+                          color: const Color(0xFF0B8482),
                         ),
                       ),
                       const SizedBox(height: 6),
@@ -189,9 +189,9 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           focusedBorder: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(12),
-                            borderSide: const BorderSide(color: Color(0xFF4A148C), width: 1.5),
+                            borderSide: const BorderSide(color: Color(0xFF0B8482), width: 1.5),
                           ),
-                          prefixIcon: const Icon(Icons.person_outline, color: Color(0xFF4A148C)),
+                          prefixIcon: const Icon(Icons.person_outline, color: Color(0xFF0B8482)),
                         ),
                       ),
                       const SizedBox(height: 20),
@@ -213,9 +213,9 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           focusedBorder: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(12),
-                            borderSide: const BorderSide(color: Color(0xFF4A148C), width: 1.5),
+                            borderSide: const BorderSide(color: Color(0xFF0B8482), width: 1.5),
                           ),
-                          prefixIcon: const Icon(Icons.lock_outline, color: Color(0xFF4A148C)),
+                          prefixIcon: const Icon(Icons.lock_outline, color: Color(0xFF0B8482)),
                           suffixIcon: IconButton(
                             icon: Icon(
                               _obscurePassword ? Icons.visibility_off : Icons.visibility,
@@ -252,7 +252,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       child: Text(
                         "Forgot Password?",
                         style: GoogleFonts.poppins(
-                          color: const Color(0xFF6A1B9A),
+                          color: const Color(0xFFC94F12),
                           fontWeight: FontWeight.w600,
                               fontSize: 13,
                         ),
@@ -268,10 +268,10 @@ class _LoginScreenState extends State<LoginScreen> {
                     child: ElevatedButton(
                       onPressed: _isLoading ? null : _handleLogin,
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF4A148C),
+                        backgroundColor: const Color(0xFF0B8482),
                         foregroundColor: Colors.white,
                             elevation: 5,
-                            shadowColor: const Color(0xFF4A148C).withOpacity(0.5),
+                            shadowColor: const Color(0xFF0B8482).withOpacity(0.5),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(12),
                             ),
@@ -304,14 +304,14 @@ class _LoginScreenState extends State<LoginScreen> {
                     onPressed: _callSupport,
                     icon: const Icon(
                       Icons.support_agent_rounded,
-                      color: Color(0xFF6A1B9A),
+                      color: Color(0xFFF26E2B),
                       size: 20,
                     ),
                     label: Text(
                       "Need Help? Call Support",
                       style: GoogleFonts.poppins(
                         fontSize: 13,
-                        color: const Color(0xFF6A1B9A),
+                        color: const Color(0xFF0B8482),
                         fontWeight: FontWeight.w600,
                       ),
                     ),

@@ -16,8 +16,8 @@ class DcrDashboardScreen extends StatefulWidget {
 }
 
 class _DcrDashboardScreenState extends State<DcrDashboardScreen> {
-  static const _purple = Color(0xFF4A148C);
-  static const _teal = Color(0xFF00695C);
+  static const _purple = Color(0xFF0B8482);
+  static const _teal = Color(0xFF1565C0);
 
   @override
   void initState() {

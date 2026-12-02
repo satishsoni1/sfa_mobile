@@ -205,6 +205,8 @@ class _RouteTourPlanScreenState extends State<RouteTourPlanScreen> {
 
   // ── Save ──────────────────────────────────────────────────────────────────
 
+  static const String _fieldWorkTypeName = 'Field Work';
+
   Future<void> _saveDay(DayPlanData dayPlan) async {
     if (dayPlan.isHoliday) {
       _showSnack('Cannot edit a holiday.', isError: true);
@@ -214,6 +216,17 @@ class _RouteTourPlanScreenState extends State<RouteTourPlanScreen> {
       _showSnack(
           'Please select at least a Route or Work Type before saving.',
           isError: true);
+      return;
+    }
+    final selectedWorkTypeName = dayPlan.selectedWorkType is Map
+        ? dayPlan.selectedWorkType['name']?.toString()
+        : null;
+    if (selectedWorkTypeName == _fieldWorkTypeName &&
+        dayPlan.selectedRoutes.isEmpty) {
+      _showSnack(
+        'Please select at least one route for Field Work.',
+        isError: true,
+      );
       return;
     }
 
@@ -269,14 +282,16 @@ class _RouteTourPlanScreenState extends State<RouteTourPlanScreen> {
 
 
   void _showSnack(String msg, {bool isError = false}) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(msg, style: GoogleFonts.poppins()),
-      backgroundColor:
-          isError ? Colors.red.shade700 : Colors.green.shade700,
-      behavior: SnackBarBehavior.floating,
-      margin: const EdgeInsets.all(16),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-    ));
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(msg, style: GoogleFonts.poppins()),
+        backgroundColor:
+            isError ? Colors.red.shade700 : Colors.green.shade700,
+        behavior: SnackBarBehavior.floating,
+        margin: const EdgeInsets.all(16),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      ));
   }
 
   // ── Stats ─────────────────────────────────────────────────────────────────
@@ -1191,6 +1206,32 @@ class _DayCard extends StatelessWidget {
     );
   }
 
+  Widget _buildStatusMessage({
+    required IconData icon,
+    required Color iconColor,
+    required double iconSize,
+    required String text,
+    required TextStyle style,
+  }) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 1),
+          child: Icon(icon, color: iconColor, size: iconSize),
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            text,
+            softWrap: true,
+            style: style,
+          ),
+        ),
+      ],
+    );
+  }
+
   Widget _buildActionRow(BuildContext context) {
     if (dayPlan.isSaving) {
       return const Center(
@@ -1210,33 +1251,45 @@ class _DayCard extends StatelessWidget {
     // Locked view (not editable)
     if (!canEdit) {
       if (dayPlan.isSaved) {
-        return Row(children: [
-          const Icon(Icons.check_circle, color: Colors.green, size: 18),
-          const SizedBox(width: 6),
-          Text('Plan saved',
-              style: GoogleFonts.poppins(
-                  fontSize: 12, color: Colors.green.shade700, fontWeight: FontWeight.w500)),
-        ]);
+        return _buildStatusMessage(
+          icon: Icons.check_circle,
+          iconColor: Colors.green,
+          iconSize: 18,
+          text: 'Plan saved',
+          style: GoogleFonts.poppins(
+            fontSize: 12,
+            color: Colors.green.shade700,
+            fontWeight: FontWeight.w500,
+          ),
+        );
       } else {
-        return Row(children: [
-          Icon(Icons.lock_outline, color: Colors.grey.shade400, size: 16),
-          const SizedBox(width: 6),
-          Text('Save previous day first',
-              style: GoogleFonts.poppins(fontSize: 11, color: Colors.grey.shade500)),
-        ]);
+        return _buildStatusMessage(
+          icon: Icons.lock_outline,
+          iconColor: Colors.grey.shade400,
+          iconSize: 16,
+          text: 'Save previous day first',
+          style: GoogleFonts.poppins(
+            fontSize: 11,
+            color: Colors.grey.shade500,
+          ),
+        );
       }
     }
 
     // Editable view
     if (dayPlan.isSaved && !dayPlan.isDirty) {
       // Saved, no changes yet -> hide save button, show saved status
-      return Row(children: [
-        const Icon(Icons.check_circle, color: Colors.green, size: 18),
-        const SizedBox(width: 6),
-        Text('Plan saved (tap any field to edit)',
-            style: GoogleFonts.poppins(
-                fontSize: 12, color: Colors.green.shade700, fontWeight: FontWeight.w500)),
-      ]);
+      return _buildStatusMessage(
+        icon: Icons.check_circle,
+        iconColor: Colors.green,
+        iconSize: 18,
+        text: 'Plan saved (tap any field to edit)',
+        style: GoogleFonts.poppins(
+          fontSize: 12,
+          color: Colors.green.shade700,
+          fontWeight: FontWeight.w500,
+        ),
+      );
     }
 
     // Unsaved OR dirty -> show Save button

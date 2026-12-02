@@ -22,7 +22,7 @@ class ClmCheckInScreen extends StatefulWidget {
 
 class _ClmCheckInScreenState extends State<ClmCheckInScreen>
     with TickerProviderStateMixin {
-  static const _purple = Color(0xFF4A148C);
+  static const _purple = Color(0xFF0B8482);
   static const _green = Color(0xFF2E7D32);
   static const _red = Color(0xFFC62828);
 

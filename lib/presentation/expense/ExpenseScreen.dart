@@ -306,8 +306,9 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
       }
       ta = _serverTaAmount;
       
-      // Pocket allowance applies on OS 
-      if (_serverDaType == 'OS' && !_isOsReturn) {
+      // Pocket allowance applies across HQ, EX, OS, and EX_OS
+      // if (_serverDaType == 'OS' && !_isOsReturn) {
+      if (!_isOsReturn) {
         pa = _pocketAllowance;
       }
 
@@ -447,6 +448,8 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
               _hotelBillFlag = true;
             }
             _pocketAllowance = _toDouble(widget.editData!['pocket_allowance']);
+            _refreshmentAllowance =
+                _toDouble(widget.editData!['refreshment_allowance']);
           });
           _recalculateTotal();
           return;
@@ -468,7 +471,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
       appBar: AppBar(
         title: Text(isEdit ? 'Edit Expense' : 'Daily Claim',
             style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
-        backgroundColor: const Color(0xFF4A148C),
+        backgroundColor: const Color(0xFF0B8482),
         foregroundColor: Colors.white,
         elevation: 0,
       ),
@@ -567,7 +570,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
       //           builder: (ctx, child) => Theme(
       //             data: Theme.of(ctx).copyWith(
       //               colorScheme: const ColorScheme.light(
-      //                   primary: Color(0xFF4A148C)),
+      //                   primary: Color(0xFF0B8482)),
       //             ),
       //             child: child!,
       //           ),
@@ -594,11 +597,11 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: const Color(0xFFEDE7F6),
+                color: const Color(0xFFE0F2F1),
                 borderRadius: BorderRadius.circular(10),
               ),
               child: const Icon(Icons.calendar_today,
-                  color: Color(0xFF4A148C), size: 20),
+                  color: Color(0xFF0B8482), size: 20),
             ),
             const SizedBox(width: 14),
             Column(
@@ -718,7 +721,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
               type: 'HQ',
               title: 'HQ',
               subtitle: 'Headquarter territory',
-              color: const Color(0xFF4A148C),
+              color: const Color(0xFF0B8482),
               disabled: (_daHierarchy['HQ']! > serverLevel),
             ),
             const SizedBox(height: 10),
@@ -861,7 +864,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
               type: 'HQ',
               title: 'HQ',
               subtitle: 'Headquarter territory',
-              color: const Color(0xFF4A148C),
+              color: const Color(0xFF0B8482),
               disabled: (_daHierarchy['HQ']! > serverLevel),
               onSelect: _selectNfwDaType,
             ),
@@ -911,13 +914,13 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
       'EX_OS': 'Ex-Outstation',
     };
     const colors = {
-      'HQ': Color(0xFF4A148C),
+      'HQ': Color(0xFF0B8482),
       'EX': Colors.orange,
       'OS': Colors.red,
       'EX_OS': Colors.deepOrange,
     };
     final label = labels[_serverDaType] ?? _serverDaType;
-    final color = colors[_serverDaType] ?? const Color(0xFF4A148C);
+    final color = colors[_serverDaType] ?? const Color(0xFF0B8482);
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -1222,12 +1225,12 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
                       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                       decoration: BoxDecoration(
                         color: sel
-                            ? (opt == 'company' ? Colors.orange.shade600 : const Color(0xFF4A148C))
+                            ? (opt == 'company' ? Colors.orange.shade600 : const Color(0xFF0B8482))
                             : Colors.grey.shade100,
                         borderRadius: BorderRadius.circular(20),
                         border: Border.all(
                           color: sel
-                              ? (opt == 'company' ? Colors.orange.shade600 : const Color(0xFF4A148C))
+                              ? (opt == 'company' ? Colors.orange.shade600 : const Color(0xFF0B8482))
                               : Colors.grey.shade300,
                         ),
                       ),
@@ -1500,7 +1503,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
               focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
                   borderSide:
-                      const BorderSide(color: Color(0xFF4A148C))),
+                      const BorderSide(color: Color(0xFF0B8482))),
             ),
           ),
           const SizedBox(height: 14),
@@ -1672,7 +1675,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
               focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
                   borderSide:
-                      const BorderSide(color: Color(0xFF4A148C))),
+                      const BorderSide(color: Color(0xFF0B8482))),
             ),
           ),
           const SizedBox(height: 14),
@@ -2018,6 +2021,9 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
         _osReturnAmount = (result['os_return_amount'] as num?)?.toDouble() ?? _osReturnAmount;
         _hotelBillFlag  = result['hotel_bill_flag'] == 1 || result['hotel_bill_flag'] == true;
         _pocketAllowance = (result['pocket_allowance'] as num?)?.toDouble() ?? 0;
+        _refreshmentAllowance =
+            (result['refreshment_allowance'] as num?)?.toDouble() ??
+                _refreshmentAllowance;
         _hotelBillALimit = (result['hotel_a_limit']   as num?)?.toDouble() ?? 0;
         _hotelBillBLimit = (result['hotel_b_limit']   as num?)?.toDouble() ?? 0;
         _hotelCityClass  = result['hotel_city_class']?.toString() ?? '';
@@ -2071,7 +2077,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
       children: [
         Row(
           children: [
-            const Icon(Icons.route, size: 15, color: Color(0xFF4A148C)),
+            const Icon(Icons.route, size: 15, color: Color(0xFF0B8482)),
             const SizedBox(width: 6),
             Text('Route (drag to reorder)',
                 style: TextStyle(fontSize: 11, color: Colors.grey.shade500)),
@@ -2084,7 +2090,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
                 icon: const Icon(Icons.add_location_alt_outlined, size: 15),
                 label: const Text('Add Stop', style: TextStyle(fontSize: 12)),
                 style: TextButton.styleFrom(
-                  foregroundColor: const Color(0xFF4A148C),
+                  foregroundColor: const Color(0xFF0B8482),
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                   minimumSize: const Size(0, 0),
                 ),
@@ -2178,14 +2184,14 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
-              color: const Color(0xFFEDE7F6),
+              color: const Color(0xFFE0F2F1),
               borderRadius: BorderRadius.circular(8),
             ),
             child: _isRecalculating
                 ? const Row(mainAxisSize: MainAxisSize.min, children: [
                     SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
                     SizedBox(width: 8),
-                    Text('Calculating…', style: TextStyle(fontSize: 12, color: Color(0xFF4A148C))),
+                    Text('Calculating…', style: TextStyle(fontSize: 12, color: Color(0xFF0B8482))),
                   ])
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -2209,7 +2215,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
                                   style: TextStyle(
                                     fontSize: 11,
                                     fontWeight: FontWeight.w600,
-                                    color: isFixed ? Colors.orange.shade700 : const Color(0xFF4A148C),
+                                    color: isFixed ? Colors.orange.shade700 : const Color(0xFF0B8482),
                                   ),
                                 ),
                               ],
@@ -2221,18 +2227,18 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
                       // Total km + TA row
                       Row(
                         children: [
-                          const Icon(Icons.straighten, size: 14, color: Color(0xFF4A148C)),
+                          const Icon(Icons.straighten, size: 14, color: Color(0xFF0B8482)),
                           const SizedBox(width: 6),
                           Text('${_fmt(_serverTaKm)} km total',
-                              style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF4A148C), fontSize: 13)),
+                              style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF0B8482), fontSize: 13)),
                           const SizedBox(width: 12),
                           Text('TA: ₹${_fmt(_serverTaAmount)}',
-                              style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF4A148C), fontSize: 13)),
+                              style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF0B8482), fontSize: 13)),
                           if (_isTwoWay) ...[
                             const SizedBox(width: 8),
                             Container(
                               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(color: const Color(0xFF4A148C), borderRadius: BorderRadius.circular(4)),
+                              decoration: BoxDecoration(color: const Color(0xFF0B8482), borderRadius: BorderRadius.circular(4)),
                               child: const Text('2-way', style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.bold)),
                             ),
                           ],
@@ -2290,10 +2296,10 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
         duration: const Duration(milliseconds: 150),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
         decoration: BoxDecoration(
-          color: selected ? const Color(0xFF4A148C) : Colors.grey.shade100,
+          color: selected ? const Color(0xFF0B8482) : Colors.grey.shade100,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: selected ? const Color(0xFF4A148C) : Colors.grey.shade300,
+            color: selected ? const Color(0xFF0B8482) : Colors.grey.shade300,
           ),
         ),
         child: Row(
@@ -2327,7 +2333,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
     } else if (t == 'EXHQ') {
       bg = Colors.orange.shade100; fg = Colors.orange.shade700; label = 'Ex-HQ';
     } else {
-      bg = const Color(0xFFEDE7F6); fg = const Color(0xFF4A148C); label = 'HQ';
+      bg = const Color(0xFFE0F2F1); fg = const Color(0xFF0B8482); label = 'HQ';
     }
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
@@ -2379,7 +2385,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
     required bool locked,
     required ValueChanged<String?> onChanged,
   }) {
-    final col = iconColor ?? const Color(0xFF4A148C);
+    final col = iconColor ?? const Color(0xFF0B8482);
     return InkWell(
       onTap: locked
           ? null
@@ -2517,15 +2523,15 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                   decoration: BoxDecoration(
-                    color: Colors.deepPurple.shade50,
+                    color: Color(0xFFE0F2F1),
                     borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: Colors.deepPurple.shade200),
+                    border: Border.all(color: Color(0xFF80CBC4)),
                   ),
                   child: Text('${_fmt(_serverTaKm)} km (2-way)',
                       style: TextStyle(
                           fontSize: 10,
                           fontWeight: FontWeight.bold,
-                          color: Colors.deepPurple.shade700)),
+                          color: Color(0xFF075E5D))),
                 ),
               ],
               if (_expenseMode == 'FIELD' && _taDirection.isNotEmpty) ...[
@@ -2562,12 +2568,12 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
         decoration: BoxDecoration(
           color: selected
-              ? (active ? const Color(0xFF4A148C) : Colors.grey.shade400)
+              ? (active ? const Color(0xFF0B8482) : Colors.grey.shade400)
               : Colors.grey.shade100,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
               color: selected
-                  ? (active ? const Color(0xFF4A148C) : Colors.grey.shade400)
+                  ? (active ? const Color(0xFF0B8482) : Colors.grey.shade400)
                   : Colors.grey.shade300),
         ),
         child: Text(label,
@@ -2606,11 +2612,11 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
             duration: const Duration(milliseconds: 150),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             decoration: BoxDecoration(
-              color: sel ? const Color(0xFF4A148C) : Colors.grey.shade100,
+              color: sel ? const Color(0xFF0B8482) : Colors.grey.shade100,
               borderRadius: BorderRadius.circular(20),
               border: Border.all(
                   color: sel
-                      ? const Color(0xFF4A148C)
+                      ? const Color(0xFF0B8482)
                       : Colors.grey.shade300),
             ),
             child: Row(
@@ -2648,7 +2654,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
         children: [
           Row(
             children: [
-              const Icon(Icons.swap_horiz, color: Color(0xFF4A148C), size: 18),
+              const Icon(Icons.swap_horiz, color: Color(0xFF0B8482), size: 18),
               const SizedBox(width: 8),
               Text('Travel Details',
                   style: GoogleFonts.poppins(
@@ -2689,7 +2695,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
         children: [
           Row(
             children: [
-              const Icon(Icons.route, color: Color(0xFF4A148C), size: 18),
+              const Icon(Icons.route, color: Color(0xFF0B8482), size: 18),
               const SizedBox(width: 8),
               Text("Today's Route",
                   style: GoogleFonts.poppins(
@@ -2698,11 +2704,11 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                    color: const Color(0xFFEDE7F6),
+                    color: const Color(0xFFE0F2F1),
                     borderRadius: BorderRadius.circular(20)),
                 child: Text('${route.length} stops',
                     style: const TextStyle(
-                        fontSize: 11, color: Color(0xFF4A148C))),
+                        fontSize: 11, color: Color(0xFF0B8482))),
               ),
             ],
           ),
@@ -2785,7 +2791,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
       case 'EX':
         return Colors.orange;
       default:
-        return const Color(0xFF4A148C);
+        return const Color(0xFF0B8482);
     }
   }
 
@@ -2795,13 +2801,13 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
-        color: const Color(0xFFEDE7F6),
+        color: const Color(0xFFE0F2F1),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFF4A148C).withValues(alpha: 0.2)),
+        border: Border.all(color: const Color(0xFF0B8482).withValues(alpha: 0.2)),
       ),
       child: Row(
         children: [
-          Icon(Icons.location_searching, color: const Color(0xFF4A148C), size: 20),
+          Icon(Icons.location_searching, color: const Color(0xFF0B8482), size: 20),
           const SizedBox(width: 12),
           Expanded(
             child: Text(
@@ -2978,31 +2984,36 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
 
   Widget _buildDaCard() {
     final daType = _serverDaType;
-    // Show pocket allowance combined with DA on OS trips (not part of TA card)
-    final showPaInDa = (daType == 'OS' || daType == 'EX_OS') && !_isOsReturn && _pocketAllowance > 0;
+    // Show pocket allowance combined with DA across HQ, EX, OS, and EX_OS (not part of TA card)
+    // final showPaInDa = (daType == 'OS' || daType == 'EX_OS') && !_isOsReturn && _pocketAllowance > 0;
+    final showPaInDa = !_isOsReturn && _pocketAllowance > 0;
     // Hotel bill section — commented out (not in use for current policy)
     // final isOsType = daType == 'OS' || daType == 'EX_OS';
     // final showHotelBill = isOsType && _hotelBillFlag && !_isLocked && !_isOsReturn;
 
-    // Effective DA shown in header — PA is added on top for OS days
+    // Effective DA shown in header — PA is added on top when applicable
     // OS return and hotel bill modes are commented out
     final effectiveDa = _serverDaAmount;
 
     // Label changes based on whether PA is being shown alongside DA
-    final Map<String, String> labels = {
+    const Map<String, String> defaultLabels = {
       'HQ':    'HQ Daily Allowance',
       'EX':    'Ex-HQ Daily Allowance',
-      'OS':    showPaInDa ? 'Daily Allowance + Personal Allowance' : 'Outstation Daily Allowance',
-      'EX_OS': showPaInDa ? 'Daily Allowance + Personal Allowance' : 'Ex-Outstation Daily Allowance',
+      'OS':    'Outstation Daily Allowance',
+      'EX_OS': 'Ex-Outstation Daily Allowance',
+      'EX-OS': 'Ex-Outstation Daily Allowance',
     };
-    final Map<String, Color> colors = {
+    const Map<String, Color> colors = {
       'OS':    Colors.red,
       'EX_OS': Colors.deepOrange,
+      'EX-OS': Colors.deepOrange,
       'EX':    Colors.orange,
-      'HQ':    const Color(0xFF4A148C),
+      'HQ':    Color(0xFF0B8482),
     };
-    final label = labels[daType] ?? 'Daily Allowance';
-    final color = colors[daType] ?? const Color(0xFF4A148C);
+    final label = showPaInDa
+        ? 'Daily Allowance + Pocket Allowance'
+        : (defaultLabels[daType] ?? 'Daily Allowance');
+    final color = colors[daType] ?? const Color(0xFF0B8482);
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -3036,13 +3047,13 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
                           style: GoogleFonts.poppins(
                               fontSize: 20,
                               fontWeight: FontWeight.bold,
-                              color: const Color(0xFF4A148C)))
+                              color: const Color(0xFF0B8482)))
                     else
                     Text('₹${_fmt(effectiveDa)}',
                         style: GoogleFonts.poppins(
                             fontSize: 24,
                             fontWeight: FontWeight.bold,
-                            color: const Color(0xFF4A148C))),
+                            color: const Color(0xFF0B8482))),
                   ],
                 ),
               ),
@@ -3273,7 +3284,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
                             style: const TextStyle(
                                 fontWeight: FontWeight.bold,
                                 fontSize: 15,
-                                color: Color(0xFF4A148C))),
+                                color: Color(0xFF0B8482))),
                       ],
                     ),
                   ],
@@ -3393,12 +3404,12 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 5, vertical: 2),
                             decoration: BoxDecoration(
-                                color: Colors.deepPurple.shade50,
+                                color: Color(0xFFE0F2F1),
                                 borderRadius: BorderRadius.circular(4),
-                                border: Border.all(color: Colors.deepPurple.shade200)),
+                                border: Border.all(color: Color(0xFF80CBC4))),
                             child: Text('2-way',
                                 style: TextStyle(
-                                    color: Colors.deepPurple.shade700,
+                                    color: Color(0xFF075E5D),
                                     fontSize: 9,
                                     fontWeight: FontWeight.bold)),
                           ),
@@ -3636,7 +3647,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
               focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
                   borderSide:
-                      const BorderSide(color: Color(0xFF4A148C))),
+                      const BorderSide(color: Color(0xFF0B8482))),
             ),
           ),
           const SizedBox(height: 14),
@@ -3852,7 +3863,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
                         style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.bold,
-                            color: Color(0xFF4A148C))),
+                            color: Color(0xFF0B8482))),
                 ],
               ),
             ),
@@ -3894,7 +3905,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
                 icon: const Icon(Icons.add, size: 16),
                 label: const Text('Add', style: TextStyle(fontSize: 12)),
                 style: TextButton.styleFrom(
-                  foregroundColor: const Color(0xFF4A148C),
+                  foregroundColor: const Color(0xFF0B8482),
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   minimumSize: Size.zero,
                 ),
@@ -3962,14 +3973,14 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             decoration: BoxDecoration(
-              color: const Color(0xFFEDE7F6),
+              color: const Color(0xFFE0F2F1),
               borderRadius: BorderRadius.circular(6),
             ),
             child: Text(item.type,
                 style: const TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
-                    color: Color(0xFF4A148C))),
+                    color: Color(0xFF0B8482))),
           ),
           const SizedBox(width: 10),
           Expanded(
@@ -4137,7 +4148,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
                 style: GoogleFonts.poppins(
                     fontSize: 26,
                     fontWeight: FontWeight.bold,
-                    color: const Color(0xFF4A148C)),
+                    color: const Color(0xFF0B8482)),
               ),
             ],
           ),
@@ -4145,7 +4156,7 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
           if (!_isLocked)
             ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF4A148C),
+                backgroundColor: const Color(0xFF0B8482),
                 foregroundColor: Colors.white,
                 padding:
                     const EdgeInsets.symmetric(horizontal: 38, vertical: 16),
@@ -4573,11 +4584,11 @@ class _LocationSearchSheetState extends State<_LocationSearchSheet> {
                                     ? FontWeight.bold
                                     : FontWeight.normal,
                                 color: isCurrent
-                                    ? const Color(0xFF4A148C)
+                                    ? const Color(0xFF0B8482)
                                     : Colors.black87)),
                         trailing: isCurrent
                             ? const Icon(Icons.check,
-                                color: Color(0xFF4A148C), size: 18)
+                                color: Color(0xFF0B8482), size: 18)
                             : null,
                         onTap: () => Navigator.pop(context, loc),
                       );
@@ -4657,14 +4668,14 @@ class _AddOtherExpenseSheetState extends State<_AddOtherExpenseSheet> {
                   duration: const Duration(milliseconds: 150),
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                   decoration: BoxDecoration(
-                    color: sel ? const Color(0xFF4A148C) : const Color(0xFFEDE7F6),
+                    color: sel ? const Color(0xFF0B8482) : const Color(0xFFE0F2F1),
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Text(t,
                       style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
-                          color: sel ? Colors.white : const Color(0xFF4A148C))),
+                          color: sel ? Colors.white : const Color(0xFF0B8482))),
                 ),
               );
             }).toList(),
@@ -4679,7 +4690,7 @@ class _AddOtherExpenseSheetState extends State<_AddOtherExpenseSheet> {
                 border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                 focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: Color(0xFF4A148C))),
+                    borderSide: const BorderSide(color: Color(0xFF0B8482))),
               ),
             ),
           ],
@@ -4695,7 +4706,7 @@ class _AddOtherExpenseSheetState extends State<_AddOtherExpenseSheet> {
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
               focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
-                  borderSide: const BorderSide(color: Color(0xFF4A148C))),
+                  borderSide: const BorderSide(color: Color(0xFF0B8482))),
             ),
           ),
           const SizedBox(height: 12),
@@ -4755,7 +4766,7 @@ class _AddOtherExpenseSheetState extends State<_AddOtherExpenseSheet> {
             width: double.infinity,
             child: ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF4A148C),
+                backgroundColor: const Color(0xFF0B8482),
                 foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 shape:
@@ -4860,7 +4871,7 @@ class _GstDetailsSheetState extends State<_GstDetailsSheet> {
             subtitle: const Text('Vendor is GST-registered',
                 style: TextStyle(fontSize: 11)),
             value: _isGst,
-            activeColor: const Color(0xFF4A148C),
+            activeColor: const Color(0xFF0B8482),
             onChanged: (v) => setState(() => _isGst = v),
           ),
           Text('Bill Type',
@@ -4878,8 +4889,8 @@ class _GstDetailsSheetState extends State<_GstDetailsSheet> {
                       const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
                   decoration: BoxDecoration(
                     color: sel
-                        ? const Color(0xFF4A148C)
-                        : const Color(0xFFEDE7F6),
+                        ? const Color(0xFF0B8482)
+                        : const Color(0xFFE0F2F1),
                     borderRadius: BorderRadius.circular(20),
                   ),
                   child: Text(
@@ -4887,7 +4898,7 @@ class _GstDetailsSheetState extends State<_GstDetailsSheet> {
                     style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
-                        color: sel ? Colors.white : const Color(0xFF4A148C)),
+                        color: sel ? Colors.white : const Color(0xFF0B8482)),
                   ),
                 ),
               );
@@ -4903,7 +4914,7 @@ class _GstDetailsSheetState extends State<_GstDetailsSheet> {
               border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
               focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
-                  borderSide: const BorderSide(color: Color(0xFF4A148C))),
+                  borderSide: const BorderSide(color: Color(0xFF0B8482))),
             ),
           ),
           if (_isGst) ...[
@@ -4917,7 +4928,7 @@ class _GstDetailsSheetState extends State<_GstDetailsSheet> {
                     OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                 focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: Color(0xFF4A148C))),
+                    borderSide: const BorderSide(color: Color(0xFF0B8482))),
               ),
             ),
             const SizedBox(height: 12),
@@ -4931,7 +4942,7 @@ class _GstDetailsSheetState extends State<_GstDetailsSheet> {
                     OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
                 focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
-                    borderSide: const BorderSide(color: Color(0xFF4A148C))),
+                    borderSide: const BorderSide(color: Color(0xFF0B8482))),
               ),
             ),
           ],
@@ -4940,7 +4951,7 @@ class _GstDetailsSheetState extends State<_GstDetailsSheet> {
             width: double.infinity,
             child: ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF4A148C),
+                backgroundColor: const Color(0xFF0B8482),
                 foregroundColor: Colors.white,
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 shape: RoundedRectangleBorder(
@@ -5074,7 +5085,7 @@ class _AddRouteSheetState extends State<_AddRouteSheet> {
           Text(label, style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
           const Spacer(),
           Text(value,
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF4A148C))),
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Color(0xFF0B8482))),
         ],
       ),
     );
@@ -5168,7 +5179,7 @@ class _AddRouteSheetState extends State<_AddRouteSheet> {
                   label: Text(m),
                   selected: sel,
                   onSelected: (_) => setState(() => _mode = m),
-                  selectedColor: const Color(0xFF4A148C),
+                  selectedColor: const Color(0xFF0B8482),
                   labelStyle: TextStyle(
                       fontSize: 12,
                       color: sel ? Colors.white : Colors.grey.shade800,
@@ -5192,7 +5203,7 @@ class _AddRouteSheetState extends State<_AddRouteSheet> {
                   label: Text(_stationLabels[s]!),
                   selected: sel,
                   onSelected: (_) => setState(() => _stationType = s),
-                  selectedColor: const Color(0xFF4A148C),
+                  selectedColor: const Color(0xFF0B8482),
                   labelStyle: TextStyle(
                       fontSize: 12,
                       color: sel ? Colors.white : Colors.grey.shade800,
@@ -5210,7 +5221,7 @@ class _AddRouteSheetState extends State<_AddRouteSheet> {
               child: ElevatedButton(
                 onPressed: _saving ? null : _save,
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF4A148C),
+                  backgroundColor: const Color(0xFF0B8482),
                   foregroundColor: Colors.white,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   disabledBackgroundColor: Colors.grey.shade300,

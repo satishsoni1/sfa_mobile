@@ -17,7 +17,7 @@ class ClmDoctorListScreen extends StatefulWidget {
 
 class _ClmDoctorListScreenState extends State<ClmDoctorListScreen>
     with SingleTickerProviderStateMixin {
-  static const _purple = Color(0xFF4A148C);
+  static const _purple = Color(0xFF0B8482);
 
   final _searchCtrl = TextEditingController();
   late TabController _tabCtrl;
@@ -304,7 +304,7 @@ class _DoctorCard extends StatelessWidget {
   final ClmDoctor doctor;
   const _DoctorCard({required this.doctor});
 
-  static const _purple = Color(0xFF4A148C);
+  static const _purple = Color(0xFF0B8482);
 
   Color get _catColor {
     switch (doctor.category.toUpperCase()) {

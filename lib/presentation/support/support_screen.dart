@@ -2,14 +2,31 @@ import 'package:flutter/foundation.dart'; // For kIsWeb check
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../webview/internal_webview_screen.dart';
 
 class SupportScreen extends StatelessWidget {
   const SupportScreen({super.key});
 
   // --- CONFIGURATION ---
-  final String _supportPhone = "+919321962944";
-  final String _supportEmail = "gstsupport@gmail.com";
-  final String _supportUrl = "https://crm.globalspace.in/forms/ticket?styled=1";
+  static const String _supportPhone = "+919321962944";
+  static const String _supportEmail = "gstsupport@gmail.com";
+  static const String _supportUrl = "https://crm.globalspace.in/forms/ticket?styled=1";
+  static const String _helpCenterUrl = "https://auropharma.globalspace.in/help";
+
+  void _openInternalWebView(
+    BuildContext context, {
+    required String url,
+    required String title,
+  }) {
+    Navigator.pushNamed(
+      context,
+      InternalWebViewScreen.routeName,
+      arguments: InternalWebViewArgs(
+        url: url,
+        title: title,
+      ),
+    );
+  }
 
   Future<void> _launchAction(BuildContext context, Uri uri) async {
     try {
@@ -49,7 +66,7 @@ class SupportScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: const Color(0xFFF3F4F6),
       appBar: AppBar(
-        backgroundColor: const Color(0xFF4A148C),
+        backgroundColor: const Color(0xFF0B8482),
         title: Text(
           "Help & Support",
           style: GoogleFonts.poppins(
@@ -125,8 +142,12 @@ class SupportScreen extends StatelessWidget {
                   subtitle:
                       "Fill out a form regarding bugs or technical issues",
                   actionText: "Open Form",
-                  color: const Color(0xFF4A148C),
-                  onTap: () => _launchAction(context, Uri.parse(_supportUrl)),
+                  color: const Color(0xFF0B8482),
+                  onTap: () => _openInternalWebView(
+                    context,
+                    url: _supportUrl,
+                    title: "Submit an Issue",
+                  ),
                 ),
                 const SizedBox(height: 16),
 
@@ -137,7 +158,11 @@ class SupportScreen extends StatelessWidget {
                   subtitle: "Browse FAQs and knowledge base articles",
                   actionText: "Visit Site",
                   color: Colors.blue,
-                  onTap: () => _launchAction(context, Uri.parse("https://auropharma.globalspace.in/help")),
+                  onTap: () => _openInternalWebView(
+                    context,
+                    url: _helpCenterUrl,
+                    title: "Help Center",
+                  ),
                 ),
                 const SizedBox(height: 40),
 

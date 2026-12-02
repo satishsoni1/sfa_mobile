@@ -28,7 +28,7 @@ class DcrDoctorVisitScreen extends StatefulWidget {
 }
 
 class _DcrDoctorVisitScreenState extends State<DcrDoctorVisitScreen> {
-  static const _purple = Color(0xFF4A148C);
+  static const _purple = Color(0xFF0B8482);
 
   // ─── Form state ───────────────────────────────────────────────────────────────
   ClmDoctor? _selectedDoctor;

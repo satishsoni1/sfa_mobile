@@ -35,7 +35,7 @@ class ClmCallReportScreen extends StatefulWidget {
 
 class _ClmCallReportScreenState extends State<ClmCallReportScreen>
     with TickerProviderStateMixin {
-  static const _purple = Color(0xFF4A148C);
+  static const _purple = Color(0xFF0B8482);
 
   DoctorReaction _reaction = DoctorReaction.neutral;
   final _notesCtrl = TextEditingController();

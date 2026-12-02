@@ -32,7 +32,7 @@ class ClmPlayerScreen extends StatefulWidget {
 
 class _ClmPlayerScreenState extends State<ClmPlayerScreen>
     with TickerProviderStateMixin {
-  static const _purple = Color(0xFF4A148C);
+  static const _purple = Color(0xFF0B8482);
 
   late PageController _pageCtrl;
   late AnimationController _overlayCtrl;

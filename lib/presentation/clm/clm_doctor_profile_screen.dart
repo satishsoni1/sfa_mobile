@@ -18,7 +18,7 @@ class ClmDoctorProfileScreen extends StatefulWidget {
 
 class _ClmDoctorProfileScreenState extends State<ClmDoctorProfileScreen>
     with SingleTickerProviderStateMixin {
-  static const _purple = Color(0xFF4A148C);
+  static const _purple = Color(0xFF0B8482);
 
   late TabController _tabCtrl;
   List<ClmVisitSummary> _visits = [];
@@ -95,7 +95,7 @@ class _ClmDoctorProfileScreenState extends State<ClmDoctorProfileScreen>
         background: Container(
           decoration: const BoxDecoration(
             gradient: LinearGradient(
-              colors: [Color(0xFF4A148C), Color(0xFF7B1FA2)],
+              colors: [Color(0xFF0B8482), Color(0xFF075E5D)],
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
             ),

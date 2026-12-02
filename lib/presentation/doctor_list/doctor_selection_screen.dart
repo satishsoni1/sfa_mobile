@@ -37,7 +37,7 @@ class _DoctorSelectionScreenState extends State<DoctorSelectionScreen>
   final TextEditingController _searchController = TextEditingController();
   late TabController _tabController;
 
-  final Color _primaryColor = const Color(0xFF4A148C);
+  final Color _primaryColor = const Color(0xFF0B8482);
   final Color _bgColor = const Color(0xFFF4F6F9);
 
   // Targets (Safe default values to prevent Hot Reload crashes)

@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:zforce/core/constants/app_colors.dart';
 
 import 'iframe_view_stub.dart'
@@ -33,14 +34,17 @@ class _InternalWebViewScreenState extends State<InternalWebViewScreen> {
   bool _isLoading = true;
   String? _errorMessage;
 
+  bool get _supportsInAppWebView =>
+      kIsWeb ||
+      defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS;
+
   @override
   void initState() {
     super.initState();
     _viewType =
         'internal-iframe-${DateTime.now().microsecondsSinceEpoch}-${Random().nextInt(99999)}';
-    if (!kIsWeb) {
-      _isLoading = false;
-    }
+    _isLoading = _supportsInAppWebView;
   }
 
   void _handleLoaded() {
@@ -75,6 +79,7 @@ class _InternalWebViewScreenState extends State<InternalWebViewScreen> {
         elevation: 0,
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
+          tooltip: 'Back to App',
           onPressed: () => Navigator.pop(context),
         ),
       ),
@@ -98,16 +103,17 @@ class _InternalWebViewScreenState extends State<InternalWebViewScreen> {
                     child: Stack(
                       children: [
                         Positioned.fill(
-                          child: kIsWeb
+                          child: _supportsInAppWebView
                               ? buildInternalIFrameView(
                                   url: widget.args.url,
                                   viewType: _viewType,
                                   onFrameLoaded: _handleLoaded,
                                   onFrameError: _handleError,
                                 )
-                              : const _FallbackMessage(
+                              : _FallbackMessage(
                                   message:
-                                      'This screen is available only in Flutter Web.',
+                                      'Embedded view is supported on Web, Android, and iOS.',
+                                  url: widget.args.url,
                                 ),
                         ),
                         if (_isLoading)
@@ -123,7 +129,10 @@ class _InternalWebViewScreenState extends State<InternalWebViewScreen> {
                           ),
                         if (_errorMessage != null)
                           Positioned.fill(
-                            child: _FallbackMessage(message: _errorMessage!),
+                            child: _FallbackMessage(
+                              message: _errorMessage!,
+                              url: widget.args.url,
+                            ),
                           ),
                       ],
                     ),
@@ -140,8 +149,18 @@ class _InternalWebViewScreenState extends State<InternalWebViewScreen> {
 
 class _FallbackMessage extends StatelessWidget {
   final String message;
+  final String? url;
 
-  const _FallbackMessage({required this.message});
+  const _FallbackMessage({required this.message, this.url});
+
+  Future<void> _openExternally() async {
+    final raw = url;
+    if (raw == null || raw.isEmpty) return;
+    final uri = Uri.tryParse(raw);
+    if (uri != null) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -167,6 +186,14 @@ class _FallbackMessage extends StatelessWidget {
               fontWeight: FontWeight.w500,
             ),
           ),
+          if (url != null && url!.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            ElevatedButton.icon(
+              onPressed: _openExternally,
+              icon: const Icon(Icons.open_in_new, size: 16),
+              label: const Text('Open in Browser'),
+            ),
+          ],
         ],
       ),
     );

@@ -99,8 +99,8 @@ class _ChatScreenState extends State<ChatScreen> with TickerProviderStateMixin {
   bool _stopRequested = false;
   bool _showScrollToBottom = false;
 
-  final Color _primaryColor = const Color(0xFF6200EA);
-  final Color _secondaryColor = const Color(0xFF9D4EDD);
+  final Color _primaryColor = const Color(0xFF0B8482);
+  final Color _secondaryColor = const Color(0xFF075E5D);
   final Color _accentColor = const Color(0xFF00BFA5);
 
   @override
@@ -1200,7 +1200,7 @@ class CustomTableBuilder extends MarkdownElementBuilder {
                           style: GoogleFonts.poppins(
                             fontWeight: FontWeight.w700,
                             fontSize: 13,
-                            color: const Color(0xFF6200EA),
+                            color: const Color(0xFF0B8482),
                           ),
                         ),
                       ),

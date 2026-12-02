@@ -30,7 +30,7 @@ class _DoctorMasterScreenState extends State<DoctorMasterScreen> {
 
   final TextEditingController _searchController = TextEditingController();
 
-  final Color _primaryColor = const Color(0xFF4A148C);
+  final Color _primaryColor = const Color(0xFF0B8482);
   final Color _bgColor = const Color(0xFFF4F6F9);
 
   // Summary Metrics

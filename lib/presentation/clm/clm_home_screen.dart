@@ -18,8 +18,8 @@ class ClmHomeScreen extends StatefulWidget {
 }
 
 class _ClmHomeScreenState extends State<ClmHomeScreen> {
-  static const _purple = Color(0xFF4A148C);
-  static const _purpleLight = Color(0xFF7B1FA2);
+  static const _purple = Color(0xFF0B8482);
+  static const _purpleLight = Color(0xFF075E5D);
 
   @override
   void initState() {
@@ -272,7 +272,7 @@ class _ClmHomeScreenState extends State<ClmHomeScreen> {
             icon: Icons.download_for_offline_outlined,
             label: 'Sync & Download',
             subtitle: 'Get latest data',
-            color: Colors.teal.shade700,
+            color: const Color(0xFF1565C0),
             onTap: () => Navigator.push(context,
                 MaterialPageRoute(
                   builder: (_) => ChangeNotifierProvider.value(
@@ -287,7 +287,7 @@ class _ClmHomeScreenState extends State<ClmHomeScreen> {
             icon: Icons.assignment_outlined,
             label: 'Daily Call Report (DCR)',
             subtitle: 'Visits · Samples · RCPA',
-            color: const Color(0xFFE65100),
+            color: const Color(0xFFF26E2B),
             onTap: () => _navigateToDcr(context),
           ),
         ]),

@@ -119,7 +119,7 @@ class _BrandDoctorScreenState extends State<BrandDoctorScreen> {
       appBar: AppBar(
         title: Text(_brandName,
             style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
-        backgroundColor: const Color(0xFF4A148C),
+        backgroundColor: const Color(0xFF0B8482),
         foregroundColor: Colors.white,
         elevation: 0,
         actions: [
@@ -144,7 +144,7 @@ class _BrandDoctorScreenState extends State<BrandDoctorScreen> {
           ? null
           : FloatingActionButton.extended(
               onPressed: _openAddSheet,
-              backgroundColor: const Color(0xFF4A148C),
+              backgroundColor: const Color(0xFF0B8482),
               icon: const Icon(Icons.person_add, color: Colors.white),
               label: const Text('Add Doctor',
                   style: TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
@@ -208,12 +208,12 @@ class _BrandDoctorScreenState extends State<BrandDoctorScreen> {
                                   horizontal: 14, vertical: 4),
                               decoration: BoxDecoration(
                                 color: sel
-                                    ? const Color(0xFF4A148C)
+                                    ? const Color(0xFF0B8482)
                                     : Colors.grey.shade100,
                                 borderRadius: BorderRadius.circular(20),
                                 border: Border.all(
                                     color: sel
-                                        ? const Color(0xFF4A148C)
+                                        ? const Color(0xFF0B8482)
                                         : Colors.grey.shade300),
                               ),
                               child: Text(sp,
@@ -290,10 +290,10 @@ class _BrandDoctorScreenState extends State<BrandDoctorScreen> {
             width: 42,
             height: 42,
             decoration: BoxDecoration(
-              color: const Color(0xFFEDE7F6),
+              color: const Color(0xFFE0F2F1),
               borderRadius: BorderRadius.circular(10),
             ),
-            child: const Icon(Icons.person, color: Color(0xFF4A148C), size: 22),
+            child: const Icon(Icons.person, color: Color(0xFF0B8482), size: 22),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -311,13 +311,13 @@ class _BrandDoctorScreenState extends State<BrandDoctorScreen> {
                         padding: const EdgeInsets.symmetric(
                             horizontal: 7, vertical: 2),
                         decoration: BoxDecoration(
-                          color: const Color(0xFFEDE7F6),
+                          color: const Color(0xFFE0F2F1),
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(sp,
                             style: const TextStyle(
                                 fontSize: 10,
-                                color: Color(0xFF4A148C),
+                                color: Color(0xFF0B8482),
                                 fontWeight: FontWeight.w500)),
                       ),
                       const SizedBox(width: 6),
@@ -401,13 +401,13 @@ class _BrandDoctorScreenState extends State<BrandDoctorScreen> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 10, vertical: 3),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFEDE7F6),
+                        color: const Color(0xFFE0F2F1),
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text('${e.value}',
                           style: const TextStyle(
                               fontWeight: FontWeight.bold,
-                              color: Color(0xFF4A148C),
+                              color: Color(0xFF0B8482),
                               fontSize: 12)),
                     ),
                   ],
@@ -423,7 +423,7 @@ class _BrandDoctorScreenState extends State<BrandDoctorScreen> {
                   style: GoogleFonts.poppins(
                       fontWeight: FontWeight.bold,
                       fontSize: 16,
-                      color: const Color(0xFF4A148C))),
+                      color: const Color(0xFF0B8482))),
             ],
           ),
         ],
@@ -561,12 +561,12 @@ class _AddDoctorSheetState extends State<_AddDoctorSheet> {
                       padding: const EdgeInsets.symmetric(
                           horizontal: 10, vertical: 4),
                       decoration: BoxDecoration(
-                        color: const Color(0xFFEDE7F6),
+                        color: const Color(0xFFE0F2F1),
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Text('${_selected.length} selected',
                           style: const TextStyle(
-                              color: Color(0xFF4A148C),
+                              color: Color(0xFF0B8482),
                               fontWeight: FontWeight.bold,
                               fontSize: 12)),
                     ),
@@ -592,14 +592,14 @@ class _AddDoctorSheetState extends State<_AddDoctorSheet> {
                 decoration: InputDecoration(
                   hintText: 'Search by name, speciality, area...',
                   prefixIcon:
-                      const Icon(Icons.search, color: Color(0xFF4A148C)),
+                      const Icon(Icons.search, color: Color(0xFF0B8482)),
                   border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                       borderSide: BorderSide(color: Colors.grey.shade300)),
                   focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                       borderSide:
-                          const BorderSide(color: Color(0xFF4A148C))),
+                          const BorderSide(color: Color(0xFF0B8482))),
                   contentPadding: const EdgeInsets.symmetric(vertical: 10),
                 ),
               ),
@@ -636,7 +636,7 @@ class _AddDoctorSheetState extends State<_AddDoctorSheet> {
 
                             return CheckboxListTile(
                               value: sel,
-                              activeColor: const Color(0xFF4A148C),
+                              activeColor: const Color(0xFF0B8482),
                               onChanged: (v) {
                                 // Prevent selecting more doctors than the remaining brand quota.
                                 if (v == true &&
@@ -679,7 +679,7 @@ class _AddDoctorSheetState extends State<_AddDoctorSheet> {
                 child: ElevatedButton(
                   onPressed: _selected.isEmpty || _isSaving ? null : _save,
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: const Color(0xFF4A148C),
+                    backgroundColor: const Color(0xFF0B8482),
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(

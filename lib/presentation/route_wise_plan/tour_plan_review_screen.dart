@@ -147,7 +147,7 @@ class _TourPlanReviewScreenState extends State<TourPlanReviewScreen> {
     return Scaffold(
       backgroundColor: const Color(0xFFF4F6F9),
       appBar: AppBar(
-        backgroundColor: const Color(0xFF2E3192),
+        backgroundColor: const Color(0xFF0B8482),
         iconTheme: const IconThemeData(color: Colors.white),
         title: Text(
           "Review Month: ${DateFormat('MMMM yyyy').format(widget.currentMonth)}",
@@ -297,7 +297,7 @@ class _TourPlanReviewScreenState extends State<TourPlanReviewScreen> {
         border: Border.all(
         
           color: isToday
-              ? const Color(0xFF2E3192)
+              ? const Color(0xFF0B8482)
               : (isHoliday
                   ? Colors.amber.shade300
                   : (plan != null ? Colors.green.shade200 : Colors.grey.shade200)),
@@ -311,7 +311,7 @@ class _TourPlanReviewScreenState extends State<TourPlanReviewScreen> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
-              color: isToday ? const Color(0xFF2E3192).withValues(alpha: 0.1) : Colors.transparent,
+              color: isToday ? const Color(0xFF0B8482).withValues(alpha: 0.1) : Colors.transparent,
               border: Border(bottom: BorderSide(color: Colors.grey.shade200)),
             ),
             child: Row(
@@ -319,12 +319,12 @@ class _TourPlanReviewScreenState extends State<TourPlanReviewScreen> {
                 Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: const Color(0xFF2E3192).withValues(alpha: 0.1),
+                    color: const Color(0xFF0B8482).withValues(alpha: 0.1),
                     shape: BoxShape.circle,
                   ),
                   child: Text(
                     DateFormat('dd').format(date),
-                    style: GoogleFonts.poppins(fontWeight: FontWeight.bold, color: const Color(0xFF2E3192)),
+                    style: GoogleFonts.poppins(fontWeight: FontWeight.bold, color: const Color(0xFF0B8482)),
                   ),
                 ),
                 const SizedBox(width: 12),

@@ -106,7 +106,7 @@ class _ManagerJointWorkScreenState extends State<ManagerJointWorkScreen> {
               Navigator.pop(ctx);
               _submitApproval(report['id'].toString(), remarkController.text);
             },
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF4A148C)),
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0B8482)),
             child: const Text("Approve", style: TextStyle(color: Colors.white)),
           ),
         ],
@@ -134,7 +134,7 @@ class _ManagerJointWorkScreenState extends State<ManagerJointWorkScreen> {
       backgroundColor: const Color(0xFFF5F7FA),
       appBar: AppBar(
         title: const Text("Joint Work Approvals"),
-        backgroundColor: const Color(0xFF4A148C),
+        backgroundColor: const Color(0xFF0B8482),
         elevation: 0,
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(60),
@@ -148,7 +148,7 @@ class _ManagerJointWorkScreenState extends State<ManagerJointWorkScreen> {
               },
               decoration: InputDecoration(
                 hintText: "Search Doctor or BD Name...",
-                prefixIcon: const Icon(Icons.search, color: Color(0xFF4A148C)),
+                prefixIcon: const Icon(Icons.search, color: Color(0xFF0B8482)),
                 suffixIcon: _searchController.text.isNotEmpty 
                   ? IconButton(icon: const Icon(Icons.clear), onPressed: () {
                       _searchController.clear();
@@ -195,7 +195,7 @@ class _ManagerJointWorkScreenState extends State<ManagerJointWorkScreen> {
                             DateFormat('EEEE, dd MMM yyyy').format(date),
                             style: GoogleFonts.poppins(
                               fontWeight: FontWeight.bold,
-                              color: const Color(0xFF4A148C),
+                              color: const Color(0xFF0B8482),
                               fontSize: 14,
                             ),
                           ),
@@ -218,10 +218,10 @@ class _ManagerJointWorkScreenState extends State<ManagerJointWorkScreen> {
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         leading: CircleAvatar(
-          backgroundColor: Colors.purple.shade50,
+          backgroundColor: const Color(0xFFE0F2F1),
           child: Text(
             r['user']['first_name'][0],
-            style: const TextStyle(color: Color(0xFF4A148C), fontWeight: FontWeight.bold),
+            style: const TextStyle(color: Color(0xFF0B8482), fontWeight: FontWeight.bold),
           ),
         ),
         title: Text(

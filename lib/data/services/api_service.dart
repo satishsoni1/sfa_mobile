@@ -761,29 +761,55 @@ class ApiService {
     throw Exception('Unexpected response from DCR status API');
   }
 
-  // --- DCR REQUESTS (manager inbox) ---
-  Future<List<Map<String, dynamic>>> fetchDcrRequests({required int employeeId}) async {
+  // --- DCR REQUESTS & ACCESS SUMMARY ---
+  Future<({List<Map<String, dynamic>> requests, int totalDrCallsToday})>
+      fetchDcrRequestsData({required int employeeId}) async {
     final token = await getToken();
     final uri = Uri.parse(
-        '$baseUrl/dcr/requests?employee_id=$employeeId');
-    final response = await http.get(uri, headers: {
-      'Authorization': 'Bearer $token',
-      'Accept': 'application/json',
-    });
+      '$baseUrl/dcr/requests?employee_id=$employeeId',
+    );
+    final response = await http.get(
+      uri,
+      headers: {
+        'Authorization': 'Bearer $token',
+        'Accept': 'application/json',
+      },
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception('Failed to fetch DCR requests (${response.statusCode})');
+    }
+
     final decoded = jsonDecode(response.body);
     if (decoded is Map<String, dynamic>) {
       final data = decoded['data'];
       if (data is Map<String, dynamic>) {
         final raw = data['requests'];
-        if (raw is List) {
-          return raw
-              .whereType<Map>()
-              .map((e) => Map<String, dynamic>.from(e))
-              .toList();
+        final requests = raw is List
+            ? raw
+                .whereType<Map>()
+                .map((e) => Map<String, dynamic>.from(e))
+                .toList()
+            : <Map<String, dynamic>>[];
+
+        final dcrAccess = data['dcr_access'];
+        int totalCalls = 0;
+        if (dcrAccess is Map) {
+          final rawCount = dcrAccess['total_dr_calls_today'];
+          if (rawCount is num) {
+            totalCalls = rawCount.toInt();
+          } else if (rawCount != null) {
+            totalCalls = int.tryParse(rawCount.toString()) ?? 0;
+          }
         }
+        return (requests: requests, totalDrCallsToday: totalCalls);
       }
     }
-    return <Map<String, dynamic>>[];
+    return (requests: <Map<String, dynamic>>[], totalDrCallsToday: 0);
+  }
+
+  Future<List<Map<String, dynamic>>> fetchDcrRequests({required int employeeId}) async {
+    final result = await fetchDcrRequestsData(employeeId: employeeId);
+    return result.requests;
   }
 
   // 3. Get Leave History List

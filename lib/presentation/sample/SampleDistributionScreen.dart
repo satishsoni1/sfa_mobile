@@ -152,7 +152,7 @@ class _SampleDistributionScreenState extends State<SampleDistributionScreen> {
   @override
   Widget build(BuildContext context) {
     final doctors = Provider.of<ReportProvider>(context).doctors;
-    final primaryColor = const Color(0xFF5E35B1);
+    final primaryColor = const Color(0xFF0B8482);
 
     return Scaffold(
       backgroundColor: const Color(0xFFF5F7FA),
@@ -192,7 +192,7 @@ class _SampleDistributionScreenState extends State<SampleDistributionScreen> {
                   isExpanded: true,
                   icon: const Icon(
                     Icons.arrow_drop_down_circle,
-                    color: Color(0xFF5E35B1),
+                    color: Color(0xFF0B8482),
                   ),
                   items: doctors.map((doc) {
                     return DropdownMenuItem(
@@ -250,7 +250,7 @@ class _SampleDistributionScreenState extends State<SampleDistributionScreen> {
                     const Icon(
                       Icons.info_outline,
                       size: 18,
-                      color: Color(0xFF5E35B1),
+                      color: Color(0xFF0B8482),
                     ),
                     const SizedBox(width: 8),
                     Text(

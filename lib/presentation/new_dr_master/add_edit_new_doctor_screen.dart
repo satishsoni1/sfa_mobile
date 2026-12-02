@@ -32,7 +32,7 @@ class AddEditNewDoctorScreen extends StatefulWidget {
 
 class _AddEditNewDoctorScreenState extends State<AddEditNewDoctorScreen> {
   final _formKey = GlobalKey<FormState>();
-  static const _purple = Color(0xFF4A148C);
+  static const _purple = Color(0xFF0B8482);
   final _picker = ImagePicker();
 
   // ── Basic Info ──────────────────────────────────────────────────────────────

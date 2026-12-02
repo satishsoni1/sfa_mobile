@@ -481,7 +481,7 @@ class _AiSalesAssistantScreenState extends State<AiSalesAssistantScreen>
                 color: scoreColor.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(8)),
             child: const Icon(Icons.medication_outlined,
-                size: 16, color: Color(0xFF4A148C)),
+                size: 16, color: Color(0xFF0B8482)),
           ),
           const SizedBox(width: 10),
           Expanded(

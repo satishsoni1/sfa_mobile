@@ -46,7 +46,7 @@ class _LeaveDetailScreenState extends State<LeaveDetailScreen> {
       backgroundColor: Colors.white,
       appBar: AppBar(
         title: Text("Request Details", style: GoogleFonts.poppins()),
-        backgroundColor: const Color(0xFF4A148C),
+        backgroundColor: const Color(0xFF0B8482),
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(20.0),

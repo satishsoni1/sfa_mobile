@@ -18,7 +18,7 @@ class NewDrMasterScreen extends StatefulWidget {
 
 class _NewDrMasterScreenState extends State<NewDrMasterScreen>
     with SingleTickerProviderStateMixin {
-  static const _purple = Color(0xFF4A148C);
+  static const _purple = Color(0xFF0B8482);
 
   late TabController _tabController;
   final _searchCtrl = TextEditingController();

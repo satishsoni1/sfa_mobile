@@ -51,7 +51,7 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
         return Theme(
           data: Theme.of(context).copyWith(
             colorScheme: const ColorScheme.light(
-              primary: Color(0xFF4A148C),
+              primary: Color(0xFF0B8482),
               onPrimary: Colors.white,
               onSurface: Colors.black,
             ),
@@ -87,7 +87,7 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
               fontWeight: FontWeight.w600,
             ),
           ),
-          backgroundColor: const Color(0xFF4A148C),
+          backgroundColor: const Color(0xFF0B8482),
           elevation: 0,
         ),
         body: Column(
@@ -101,7 +101,7 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
                 top: 10,
               ),
               decoration: const BoxDecoration(
-                color: Color(0xFF4A148C),
+                color: Color(0xFF0B8482),
                 borderRadius: BorderRadius.only(
                   bottomLeft: Radius.circular(30),
                   bottomRight: Radius.circular(30),
@@ -178,7 +178,7 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
               child: reportProvider.isLoading
                   ? const Center(
                       child: CircularProgressIndicator(
-                        color: Color(0xFF4A148C),
+                        color: Color(0xFF0B8482),
                       ),
                     )
                   : reports.isEmpty
@@ -259,15 +259,15 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
                                         height: 45,
                                         width: 45,
                                         decoration: BoxDecoration(
-                                          color: Colors.purple.shade50,
+                                          color: Color(0xFFE0F2F1),
                                           shape: BoxShape.circle,
                                           border: Border.all(
-                                            color: Colors.purple.shade100,
+                                            color: Color(0xFFB2DFDB),
                                           ),
                                         ),
                                         child: const Icon(
                                           Icons.person_outline,
-                                          color: Color(0xFF4A148C),
+                                          color: Color(0xFF0B8482),
                                           size: 22,
                                         ),
                                       ),
@@ -359,7 +359,7 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: reportProvider.isDaySubmitted
                       ? Colors.grey.shade400
-                      : const Color(0xFF4A148C),
+                      : const Color(0xFF0B8482),
                   foregroundColor: Colors.white,
                   elevation: 0,
                   shape: RoundedRectangleBorder(
@@ -426,7 +426,7 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
                                             ),
                                             value: visitedChemist,
                                             activeColor: const Color(
-                                              0xFF4A148C,
+                                              0xFF0B8482,
                                             ),
                                             controlAffinity:
                                                 ListTileControlAffinity.leading,
@@ -468,7 +468,7 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
                                                 borderRadius:
                                                     BorderRadius.circular(12),
                                                 borderSide: const BorderSide(
-                                                  color: Color(0xFF4A148C),
+                                                  color: Color(0xFF0B8482),
                                                   width: 2,
                                                 ),
                                               ),
@@ -509,7 +509,7 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
                                     ElevatedButton(
                                       style: ElevatedButton.styleFrom(
                                         backgroundColor: const Color(
-                                          0xFF4A148C,
+                                          0xFF0B8482,
                                         ),
                                         shape: RoundedRectangleBorder(
                                           borderRadius: BorderRadius.circular(

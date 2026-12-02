@@ -14,7 +14,7 @@ class ClmSyncScreen extends StatefulWidget {
 }
 
 class _ClmSyncScreenState extends State<ClmSyncScreen> {
-  static const _purple = Color(0xFF4A148C);
+  static const _purple = Color(0xFF0B8482);
 
   bool _wifiOnly = true;
   String? _downloadingBrandId;
@@ -28,7 +28,7 @@ class _ClmSyncScreenState extends State<ClmSyncScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: const Text('Demo data loaded — 8 doctors, 3 brands, 11 slides'),
-            backgroundColor: Colors.deepPurple.shade600,
+            backgroundColor: _purple,
             behavior: SnackBarBehavior.floating,
           ),
         );
@@ -285,7 +285,7 @@ class _ClmSyncScreenState extends State<ClmSyncScreen> {
                   icon: Icons.upload_outlined,
                   label: 'Upload',
                   subtitle: 'Pending analytics',
-                  color: Colors.teal.shade700,
+                  color: const Color(0xFFF26E2B),
                   loading: false,
                   onTap: isSyncing
                       ? null
@@ -308,8 +308,8 @@ class _ClmSyncScreenState extends State<ClmSyncScreen> {
               label: Text(_seeding ? 'Loading…' : 'Load Demo Data',
                   style: const TextStyle(fontSize: 13)),
               style: OutlinedButton.styleFrom(
-                foregroundColor: Colors.deepPurple.shade400,
-                side: BorderSide(color: Colors.deepPurple.shade200),
+                foregroundColor: const Color(0xFF075E5D),
+                side: const BorderSide(color: Color(0xFF80CBC4)),
                 padding: const EdgeInsets.symmetric(vertical: 10),
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10)),
@@ -471,7 +471,7 @@ class _BrandDownloadCard extends StatelessWidget {
   final bool wifiOnly;
   final VoidCallback onDownload;
 
-  static const _purple = Color(0xFF4A148C);
+  static const _purple = Color(0xFF0B8482);
 
   const _BrandDownloadCard({
     required this.brand,

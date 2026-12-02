@@ -89,7 +89,7 @@ class _ExpenseCalendarScreenState extends State<ExpenseCalendarScreen> {
       _showDayInfo(
         'Month Submitted',
         'This month is submitted for approval. New expenses cannot be added.',
-        const Color(0xFF4A148C),
+        const Color(0xFF0B8482),
       );
       return;
     }
@@ -130,7 +130,7 @@ class _ExpenseCalendarScreenState extends State<ExpenseCalendarScreen> {
       appBar: AppBar(
         title: Text('Add Expense',
             style: GoogleFonts.poppins(fontWeight: FontWeight.w600)),
-        backgroundColor: const Color(0xFF4A148C),
+        backgroundColor: const Color(0xFF0B8482),
         foregroundColor: Colors.white,
         elevation: 0,
       ),
@@ -158,7 +158,7 @@ class _ExpenseCalendarScreenState extends State<ExpenseCalendarScreen> {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           IconButton(
-            icon: const Icon(Icons.chevron_left, color: Color(0xFF4A148C)),
+            icon: const Icon(Icons.chevron_left, color: Color(0xFF0B8482)),
             onPressed: () => _changeMonth(-1),
           ),
           Text(
@@ -169,7 +169,7 @@ class _ExpenseCalendarScreenState extends State<ExpenseCalendarScreen> {
             icon: Icon(Icons.chevron_right,
                 color: isCurrentMonth
                     ? Colors.grey.shade300
-                    : const Color(0xFF4A148C)),
+                    : const Color(0xFF0B8482)),
             onPressed: isCurrentMonth ? null : () => _changeMonth(1),
           ),
         ],
@@ -215,7 +215,7 @@ class _ExpenseCalendarScreenState extends State<ExpenseCalendarScreen> {
 
   Widget _buildSubmittedBanner() {
     return Container(
-      color: const Color(0xFF4A148C),
+      color: const Color(0xFF0B8482),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
       child: Row(
         children: [
@@ -234,18 +234,18 @@ class _ExpenseCalendarScreenState extends State<ExpenseCalendarScreen> {
 
   Widget _buildHint() {
     return Container(
-      color: const Color(0xFF4A148C).withValues(alpha: 0.07),
+      color: const Color(0xFF0B8482).withValues(alpha: 0.07),
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 7),
       child: Row(
         children: [
           Icon(Icons.touch_app_outlined,
-              size: 15, color: const Color(0xFF4A148C)),
+              size: 15, color: const Color(0xFF0B8482)),
           const SizedBox(width: 8),
           Text(
             'Tap an open day to file expense · Tap a filed day to edit',
             style: TextStyle(
                 fontSize: 11,
-                color: const Color(0xFF4A148C),
+                color: const Color(0xFF0B8482),
                 fontWeight: FontWeight.w500),
           ),
         ],
@@ -338,7 +338,7 @@ class _ExpenseCalendarScreenState extends State<ExpenseCalendarScreen> {
           color: isFuture ? Colors.grey.shade100 : bg,
           borderRadius: BorderRadius.circular(8),
           border: isToday
-              ? Border.all(color: const Color(0xFF4A148C), width: 2)
+              ? Border.all(color: const Color(0xFF0B8482), width: 2)
               : tappable
                   ? Border.all(color: bg == Colors.white ? Colors.grey.shade300 : bg)
                   : Border.all(color: Colors.transparent),
@@ -397,7 +397,7 @@ class _ExpenseCalendarScreenState extends State<ExpenseCalendarScreen> {
                   width: 13,
                   height: 13,
                   decoration: BoxDecoration(
-                      color: const Color(0xFF4A148C),
+                      color: const Color(0xFF0B8482),
                       shape: BoxShape.circle),
                   child: const Icon(Icons.add, size: 9, color: Colors.white),
                 ),

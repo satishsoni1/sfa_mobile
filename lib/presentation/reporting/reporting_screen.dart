@@ -234,7 +234,7 @@ class _ReportingScreenState extends State<ReportingScreen> {
         return Theme(
           data: Theme.of(context).copyWith(
             colorScheme: const ColorScheme.light(
-              primary: Color(0xFF4A148C),
+              primary: Color(0xFF0B8482),
               onPrimary: Colors.white,
             ),
           ),
@@ -258,7 +258,7 @@ class _ReportingScreenState extends State<ReportingScreen> {
         return Theme(
           data: Theme.of(context).copyWith(
             colorScheme: const ColorScheme.light(
-              primary: Color(0xFF4A148C),
+              primary: Color(0xFF0B8482),
               onPrimary: Colors.white,
             ),
           ),
@@ -465,7 +465,7 @@ class _ReportingScreenState extends State<ReportingScreen> {
             widget.existingReport != null ? "Edit Report" : "New Report",
             style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
           ),
-          backgroundColor: const Color(0xFF4A148C),
+          backgroundColor: const Color(0xFF0B8482),
           elevation: 0,
         ),
         body: _isLoading
@@ -476,7 +476,7 @@ class _ReportingScreenState extends State<ReportingScreen> {
                   Container(
                     padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
                     decoration: const BoxDecoration(
-                      color: Color(0xFF4A148C),
+                      color: Color(0xFF0B8482),
                       borderRadius: BorderRadius.vertical(
                         bottom: Radius.circular(18),
                       ),
@@ -633,7 +633,7 @@ class _ReportingScreenState extends State<ReportingScreen> {
                         hintText: "Search Brands...",
                         hintStyle: GoogleFonts.poppins(fontSize: 13),
                         prefixIcon: const Icon(Icons.search,
-                            color: Color(0xFF4A148C), size: 20),
+                            color: Color(0xFF0B8482), size: 20),
                         filled: true,
                         fillColor: Colors.white,
                         contentPadding:
@@ -663,7 +663,7 @@ class _ReportingScreenState extends State<ReportingScreen> {
                             "Brands *",
                             style: GoogleFonts.poppins(
                               fontWeight: FontWeight.bold,
-                              color: const Color(0xFF4A148C),
+                              color: const Color(0xFF0B8482),
                               fontSize: 12,
                             ),
                           ),
@@ -816,7 +816,7 @@ class _ReportingScreenState extends State<ReportingScreen> {
                             isExpanded: true,
                             icon: const Icon(
                               Icons.arrow_drop_down_circle,
-                              color: Color(0xFF4A148C),
+                              color: Color(0xFF0B8482),
                               size: 18,
                             ),
                             items: remarks
@@ -881,7 +881,7 @@ class _ReportingScreenState extends State<ReportingScreen> {
                         ElevatedButton(
                           onPressed: _submitReport,
                           style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFF4A148C),
+                            backgroundColor: const Color(0xFF0B8482),
                             padding:
                                 const EdgeInsets.symmetric(vertical: 12),
                             shape: RoundedRectangleBorder(
@@ -1008,7 +1008,7 @@ class _ProductRowItemState extends State<ProductRowItem> {
         color: Colors.white,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: isSelected ? const Color(0xFF4A148C) : Colors.transparent,
+          color: isSelected ? const Color(0xFF0B8482) : Colors.transparent,
           width: 1.5,
         ),
         boxShadow: [
@@ -1031,7 +1031,7 @@ class _ProductRowItemState extends State<ProductRowItem> {
                   scale: 1.1,
                   child: Checkbox(
                     value: isSelected,
-                    activeColor: const Color(0xFF4A148C),
+                    activeColor: const Color(0xFF0B8482),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(4),
                     ),
@@ -1063,7 +1063,7 @@ class _ProductRowItemState extends State<ProductRowItem> {
                 onChanged: isSelected ? (val) {
                   widget.onPobChanged(val ? "1" : "0");
                 } : null,
-                activeColor: const Color(0xFF4A148C),
+                activeColor: const Color(0xFF0B8482),
               ),
             ),
           ),
@@ -1086,7 +1086,7 @@ class _ProductRowItemState extends State<ProductRowItem> {
                 onChanged: isSelected ? (val) {
                   widget.onRxChanged(val ? "1" : "0");
                 } : null,
-                activeColor: const Color(0xFF4A148C),
+                activeColor: const Color(0xFF0B8482),
               ),
             ),
           ),
@@ -1115,7 +1115,7 @@ class _ProductRowItemState extends State<ProductRowItem> {
         textAlign: TextAlign.center,
         style: GoogleFonts.poppins(
           fontWeight: FontWeight.bold,
-          color: active ? const Color(0xFF4A148C) : Colors.grey[400],
+          color: active ? const Color(0xFF0B8482) : Colors.grey[400],
         ),
         decoration: const InputDecoration(
           contentPadding: EdgeInsets.only(bottom: 8),
@@ -1211,7 +1211,7 @@ class _JointWorkSearchSheetState extends State<_JointWorkSearchSheet> {
                         "Done",
                         style: GoogleFonts.poppins(
                           fontWeight: FontWeight.bold,
-                          color: const Color(0xFF4A148C),
+                          color: const Color(0xFF0B8482),
                         ),
                       ),
                     ),
@@ -1224,7 +1224,7 @@ class _JointWorkSearchSheetState extends State<_JointWorkSearchSheet> {
                     hintText: "Search colleagues...",
                     prefixIcon: const Icon(
                       Icons.search,
-                      color: Color(0xFF4A148C),
+                      color: Color(0xFF0B8482),
                     ),
                     filled: true,
                     fillColor: Colors.grey.shade50,
@@ -1260,7 +1260,7 @@ class _JointWorkSearchSheetState extends State<_JointWorkSearchSheet> {
                           horizontal: 20,
                           vertical: 0,
                         ),
-                        activeColor: const Color(0xFF4A148C),
+                        activeColor: const Color(0xFF0B8482),
                         title: Text(
                           person['name'],
                           style: GoogleFonts.poppins(

@@ -113,7 +113,7 @@ class _TeamTerritoryScreenState extends State<TeamTerritoryScreen> {
       isSelected: (s) =>
           _selectedMr != null &&
           _selectedMr['id']?.toString() == s['id']?.toString(),
-      primaryColor: const Color(0xFF4A148C),
+      primaryColor: const Color(0xFF0B8482),
       title: 'Select Subordinate',
       emptyText: 'No subordinates found',
       onSelect: (mr) {
@@ -128,7 +128,7 @@ class _TeamTerritoryScreenState extends State<TeamTerritoryScreen> {
       backgroundColor: const Color(0xFFF5F7FA),
       appBar: AppBar(
         title: Text("Team Territory", style: GoogleFonts.poppins()),
-        backgroundColor: const Color(0xFF4A148C),
+        backgroundColor: const Color(0xFF0B8482),
         elevation: 0,
       ),
       body: Column(
@@ -187,7 +187,7 @@ class _TeamTerritoryScreenState extends State<TeamTerritoryScreen> {
           Expanded(
             child: _isLoading
                 ? const Center(
-                    child: CircularProgressIndicator(color: Color(0xFF4A148C)),
+                    child: CircularProgressIndicator(color: Color(0xFF0B8482)),
                   )
                 : _selectedMr == null
                 ? _buildEmptyState(
@@ -241,11 +241,11 @@ class _TeamTerritoryScreenState extends State<TeamTerritoryScreen> {
             children: [
               CircleAvatar(
                 radius: 18,
-                backgroundColor: const Color(0xFF4A148C).withOpacity(0.08),
+                backgroundColor: const Color(0xFF0B8482).withOpacity(0.08),
                 child: const Icon(
                   Icons.person_search,
                   size: 20,
-                  color: Color(0xFF4A148C),
+                  color: Color(0xFF0B8482),
                 ),
               ),
               const SizedBox(width: 12),
@@ -419,7 +419,7 @@ class _TeamTerritoryScreenState extends State<TeamTerritoryScreen> {
                                       doc.specialization,
                                       style: GoogleFonts.poppins(
                                         fontSize: 11,
-                                        color: const Color(0xFF4A148C),
+                                        color: const Color(0xFF0B8482),
                                         fontWeight: FontWeight.w500,
                                       ),
                                     ),
@@ -598,7 +598,7 @@ class _SubordinateSearchSheetState extends State<_SubordinateSearchSheet> {
                     ),
                     prefixIcon: const Icon(
                       Icons.search,
-                      color: Color(0xFF4A148C),
+                      color: Color(0xFF0B8482),
                     ),
                     filled: true,
                     fillColor: Colors.grey.shade50,
@@ -636,7 +636,7 @@ class _SubordinateSearchSheetState extends State<_SubordinateSearchSheet> {
                         ),
                         leading: CircleAvatar(
                           backgroundColor: isSelected
-                              ? const Color(0xFF4A148C)
+                              ? const Color(0xFF0B8482)
                               : Colors.grey.shade100,
                           child: Text(
                             mr['name'].toString().substring(0, 1).toUpperCase(),
@@ -655,14 +655,14 @@ class _SubordinateSearchSheetState extends State<_SubordinateSearchSheet> {
                                 ? FontWeight.bold
                                 : FontWeight.w500,
                             color: isSelected
-                                ? const Color(0xFF4A148C)
+                                ? const Color(0xFF0B8482)
                                 : Colors.black87,
                           ),
                         ),
                         trailing: isSelected
                             ? const Icon(
                                 Icons.check_circle,
-                                color: Color(0xFF4A148C),
+                                color: Color(0xFF0B8482),
                               )
                             : null,
                         onTap: () {

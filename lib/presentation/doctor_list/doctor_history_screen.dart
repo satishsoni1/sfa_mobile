@@ -69,7 +69,7 @@ class _DoctorHistoryScreenState extends State<DoctorHistoryScreen> {
             ),
           ],
         ),
-        backgroundColor: const Color(0xFF4A148C),
+        backgroundColor: const Color(0xFF0B8482),
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
@@ -122,7 +122,7 @@ class _DoctorHistoryScreenState extends State<DoctorHistoryScreen> {
                     const Icon(
                       Icons.calendar_today,
                       size: 16,
-                      color: Color(0xFF4A148C),
+                      color: Color(0xFF0B8482),
                     ),
                     const SizedBox(width: 8),
                 Expanded(
