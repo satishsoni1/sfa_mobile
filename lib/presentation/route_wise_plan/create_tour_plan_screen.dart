@@ -301,7 +301,6 @@ class _CreateRouteTourPlanScreenState extends State<CreateRouteTourPlanScreen> {
 
   List<Map<String, dynamic>> _mapRawAreas(
     List<Map<String, dynamic>> rawAreas,
-    Map<String, dynamic>? subPlanForDate,
     int ownerKey,
   ) {
     return rawAreas.map((a) {
@@ -312,17 +311,11 @@ class _CreateRouteTourPlanScreenState extends State<CreateRouteTourPlanScreen> {
         displayName = "$displayName (${a['territory_type']})";
       }
 
-      bool plannedBySub = false;
-      if (ownerKey != _selfOwnerKey &&
-          subPlanForDate != null &&
-          subPlanForDate['type'] == 'field') {
-        final List<String> subAreas =
-            List<String>.from(subPlanForDate['areas'] ?? []);
-        if (subAreas
-            .any((sa) => displayName.contains(sa) || sa.contains(displayName))) {
-          plannedBySub = true;
-        }
-      }
+      final dynamic rawIsSelected = a['is_selected'];
+      final bool isApiSelected = rawIsSelected == true ||
+          rawIsSelected == 1 ||
+          rawIsSelected?.toString().toLowerCase() == 'true';
+      final bool plannedBySub = ownerKey != _selfOwnerKey && isApiSelected;
 
       return {
         "id": a['id'].toString(),
@@ -438,28 +431,16 @@ class _CreateRouteTourPlanScreenState extends State<CreateRouteTourPlanScreen> {
     bool onlyEnableIfMatched = false,
   }) async {
     final int? targetUserId = ownerKey == _selfOwnerKey ? widget.userId : ownerKey;
+    final String planDate = DateFormat('yyyy-MM-dd').format(widget.date);
     try {
-      final Future<List<Map<String, dynamic>>> areasFuture =
-          ApiService().fetchUserAreas(userId: targetUserId);
-      final Future<Map<String, dynamic>?> subPlanFuture =
-          ownerKey != _selfOwnerKey
-              ? ApiService().getMonthlyAreaPlans(widget.date, userId: targetUserId)
-              : Future.value(null);
+      final List<Map<String, dynamic>> rawAreas =
+          await ApiService().fetchUserAreas(
+            userId: targetUserId,
+            type: 'tp',
+            date: planDate,
+          );
 
-      final results = await Future.wait([areasFuture, subPlanFuture]);
-      final rawAreas = results[0] as List<Map<String, dynamic>>;
-      final subMonthData = results[1] as Map<String, dynamic>?;
-
-      Map<String, dynamic>? subPlanForDate;
-      if (subMonthData != null) {
-        final String dKey = DateFormat('yyyy-MM-dd').format(widget.date);
-        final plans = subMonthData['plans'];
-        if (plans is Map && plans[dKey] is Map) {
-          subPlanForDate = Map<String, dynamic>.from(plans[dKey] as Map);
-        }
-      }
-
-      final mapped = _mapRawAreas(rawAreas, subPlanForDate, ownerKey);
+      final mapped = _mapRawAreas(rawAreas, ownerKey);
 
       if (!mounted) return;
       setState(() {
@@ -2563,12 +2544,12 @@ class _CreateRouteTourPlanScreenState extends State<CreateRouteTourPlanScreen> {
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
                           side: BorderSide(
-                            color: isSelected
-                                ? _primaryColor
-                                : (isPlannedBySub
-                                    ? Colors.green.shade300
+                            color: isPlannedBySub
+                                ? Colors.green.shade600
+                                : (isSelected
+                                    ? _primaryColor
                                     : Colors.grey.shade200),
-                            width: isSelected || isPlannedBySub ? 2 : 1,
+                            width: isPlannedBySub || isSelected ? 2 : 1,
                           ),
                         ),
                         child: CheckboxListTile(
@@ -2590,35 +2571,36 @@ class _CreateRouteTourPlanScreenState extends State<CreateRouteTourPlanScreen> {
                               }
                             });
                           },
-                          title: Row(
+                          title: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Expanded(
-                                child: Text(
-                                  area['name'],
-                                  style: GoogleFonts.poppins(
-                                    fontWeight: FontWeight.w600,
-                                    fontSize: 13.5,
-                                  ),
+                              Text(
+                                area['name'],
+                                style: GoogleFonts.poppins(
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 13.5,
                                 ),
                               ),
-                              if (isPlannedBySub)
+                              if (isPlannedBySub) ...[
+                                const SizedBox(height: 4),
                                 Container(
                                   padding: const EdgeInsets.symmetric(
-                                      horizontal: 6, vertical: 2),
+                                      horizontal: 8, vertical: 3),
                                   decoration: BoxDecoration(
                                     color: Colors.green.shade50,
-                                    borderRadius: BorderRadius.circular(4),
-                                    border: Border.all(color: Colors.green.shade200),
+                                    borderRadius: BorderRadius.circular(6),
+                                    border: Border.all(color: Colors.green.shade300),
                                   ),
                                   child: Row(
+                                    mainAxisSize: MainAxisSize.min,
                                     children: [
                                       Icon(Icons.check_circle,
-                                          size: 10, color: Colors.green.shade700),
+                                          size: 12, color: Colors.green.shade700),
                                       const SizedBox(width: 4),
                                       Text(
                                         "Planned by Subordinate",
                                         style: TextStyle(
-                                          fontSize: 9,
+                                          fontSize: 10,
                                           color: Colors.green.shade800,
                                           fontWeight: FontWeight.bold,
                                         ),
@@ -2626,6 +2608,7 @@ class _CreateRouteTourPlanScreenState extends State<CreateRouteTourPlanScreen> {
                                     ],
                                   ),
                                 ),
+                              ],
                             ],
                           ),
                           subtitle: Padding(

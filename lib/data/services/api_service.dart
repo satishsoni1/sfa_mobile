@@ -1,4 +1,4 @@
-﻿import 'dart:convert';
+import 'dart:convert';
 import 'dart:io' as io;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -3670,15 +3670,29 @@ Future<void> submitFullMonth(int month, int year) async {
     return items.map((e) => e.reasonText).where((s) => s.isNotEmpty).toList();
   }
 
-  Future<List<Map<String, dynamic>>> fetchUserAreas({int? userId}) async {
+  Future<List<Map<String, dynamic>>> fetchUserAreas({
+    int? userId,
+    String? type,
+    String? date,
+  }) async {
     try {
-      String url = '$baseUrl/areas';
+      final queryParams = <String, String>{};
       if (userId != null) {
-        url += '?user_id=$userId'; // Pass subordinate ID to Laravel
+        queryParams['user_id'] = userId.toString(); // Pass subordinate ID to Laravel
       }
-      
+      if (type != null && type.trim().isNotEmpty) {
+        queryParams['type'] = type.trim();
+      }
+      if (date != null && date.trim().isNotEmpty) {
+        queryParams['date'] = date.trim();
+      }
+
+      final uri = Uri.parse('$baseUrl/areas').replace(
+        queryParameters: queryParams.isNotEmpty ? queryParams : null,
+      );
+
       final response = await http.get(
-        Uri.parse(url),
+        uri,
         headers: await _getHeaders(),
       );
       
