@@ -8,6 +8,7 @@ class User {
   final String? designation;
   final String? headQtr;
   final String? division;
+  final String? zone;
   final bool isFirstLogin;
   final bool isWebDcrAllowed;
 
@@ -21,6 +22,7 @@ class User {
     this.designation,
     this.headQtr,
     this.division,
+    this.zone,
     this.isFirstLogin = false,
     this.isWebDcrAllowed = false,
   });
@@ -36,7 +38,8 @@ class User {
       mobile: json['mobile'] ?? '',
       designation: json['designation'],
       headQtr: json['head_qtr'],
-      division: json['division'] ?? "zf1",
+      division: json['division']?.toString(),
+      zone: json['zone']?.toString(),
       isFirstLogin: json['is_first_login'] == 1 || json['is_first_login'] == true,
       isWebDcrAllowed:
           json['is_web_dcr_allowed'] == 1 || json['is_web_dcr_allowed'] == true,
@@ -55,6 +58,7 @@ class User {
       'designation': designation,
       'head_qtr': headQtr,
       'division': division,
+      'zone': zone,
       'is_web_dcr_allowed': isWebDcrAllowed ? 1 : 0,
     };
   }

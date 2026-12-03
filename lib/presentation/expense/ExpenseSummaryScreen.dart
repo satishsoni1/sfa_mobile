@@ -1257,7 +1257,8 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
     final designation = user?.designation ?? '';
     final empCode = user?.employeeCode ?? '';
     final headQuarter = user?.headQtr ?? '';
-    final division = user?.division ?? 'ZF1';
+    final division = (user?.division ?? '').trim();
+    final zone = (user?.zone ?? '').trim();
 
     // Map daily expenses by day of month
     final Map<int, Map<String, dynamic>> expenseByDay = {};
@@ -1337,9 +1338,10 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
         remarks = (exp['remarks'] ?? '').toString();
         final daType = (exp['da_type'] ?? '').toString().toUpperCase();
         final daAmt = _toDouble(exp['da_amount']);
+        final accommodation = expenseAccommodation(exp);
         pocket = _toDouble(exp['pocket_allowance']);
         refreshment = _toDouble(exp['refreshment_allowance']);
-        hotel = _toDouble(exp['hotel_amount']);
+        hotel = _toDouble(exp['hotel_amount']) + accommodation;
         meal = _toDouble(exp['meal_amount']);
         fare = _toDouble(exp['ta_amount']);
 
@@ -1387,13 +1389,9 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
 
         rowTotal = expenseComponentTotal(exp);
         final food = _toDouble(exp['food_allowance']);
-        final accommodation = expenseAccommodation(exp);
-        final allowanceRemarks = [
-          if (food > 0) 'Food allowance: Rs. ${_fmt(food)}',
-          if (accommodation > 0) 'Accommodation: Rs. ${_fmt(accommodation)}',
-        ];
-        if (allowanceRemarks.isNotEmpty) {
-          remarks = [...allowanceRemarks, if (remarks.isNotEmpty) remarks].join('. ');
+        if (food > 0) {
+          final foodRemark = 'Food allowance: Rs. ${_fmt(food)}';
+          remarks = remarks.isNotEmpty ? '$foodRemark. $remarks' : foodRemark;
         }
 
         colTotalFare        += fare;
@@ -1450,42 +1448,34 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
       ]);
     }
 
-    // Sum up monthly claims
-    double claimsStationery = 0;
-    double claimsCourier = 0;
-    double claimsMobileInternet = 0;
-    double claimsSample = 0;
-    double claimsStationary = 0;
-    double claimsAward = 0;
+    // Sum up monthly claims (only the 4 backend-configured categories)
+    double claimsCommunication = 0;
+    double claimsPetrol = 0;
+    double claimsLaundry = 0;
     double claimsMisc = 0;
 
     for (final claim in _monthlyClaims) {
-      final type = (claim['claim_type'] ?? '').toString().toLowerCase();
+      final type = (claim['claim_type'] ?? '').toString().trim().toLowerCase();
       final amt = _toDouble(claim['amount']);
-      if (type == 'stationery' || type == 'postage') {
-        claimsStationery += amt;
-      } else if (type == 'stationary') {
-        claimsStationary += amt;
-      } else if (type == 'award') {
-        claimsAward += amt;
-      } else if (type == 'courier') {
-        claimsCourier += amt;
-      } else if (type == 'mobile' || type == 'internet') {
-        claimsMobileInternet += amt;
-      } else if (type == 'sample' || type == 'sample clearing') {
-        claimsSample += amt;
-      } else {
+      if (type == 'communication allowance') {
+        claimsCommunication += amt;
+      } else if (type == 'petrol') {
+        claimsPetrol += amt;
+      } else if (type == 'laundry & hygiene') {
+        claimsLaundry += amt;
+      } else if (type == 'misc') {
         claimsMisc += amt;
       }
     }
-    final double claimsTotal = claimsStationery + claimsCourier + claimsMobileInternet + claimsSample + claimsStationary + claimsAward + claimsMisc;
+    final double claimsTotal =
+        claimsCommunication + claimsPetrol + claimsLaundry + claimsMisc;
     final double totalDailyWithOther = _computeDailyExpenseTotal();
     final double overallReimbursementTotal = totalDailyWithOther + claimsTotal;
 
     final tableHeaders = [
       'DATE',
       'TOWN WORKED',
-      'Doc Visits',
+      'Dr. Visits',
       'Chem Visits',
       'Travel From',
       'Travel To',
@@ -1499,7 +1489,7 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
       'Other Rs.',
       'Pocket Allow',
       'Refreshment',
-      'Hotel Stay',
+      'Accommodation',
       'Meal Rs.',
       'Total Rs.',
     ];
@@ -1531,15 +1521,15 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
     pdf.addPage(
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4.landscape,
-        margin: const pw.EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        margin: const pw.EdgeInsets.symmetric(horizontal: 40.0, vertical: 8),
         build: (ctx) => [
             // Header Title
             pw.Center(
               child: pw.Column(
                 children: [
-                  pw.Text('DEMO TOUR EXPENSE STATEMENT', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10, color: const PdfColor.fromInt(0xFF0B8482))),
+                  pw.Text('TOUR EXPENSE STATEMENT', style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10, color: const PdfColor.fromInt(0xFF0B8482))),
                   pw.SizedBox(height: 1),
-                  pw.Text('DIVISION: ${division.toUpperCase()}  |  ZONE: ${(_summary['zone'] ?? 'ZF').toString().toUpperCase()}  |  STATUS: ${_isSubmitted ? "SUBMITTED" : "PENDING"}',
+                  pw.Text('DIVISION: ${division.isEmpty ? '-' : division.toUpperCase()}  |  ZONE: ${zone.isEmpty ? '-' : zone.toUpperCase()}  |  STATUS: ${_isSubmitted ? "SUBMITTED" : "PENDING"}',
                       style: pw.TextStyle(fontSize: 7.0, fontWeight: pw.FontWeight.bold, color: PdfColors.grey700)),
                 ],
               ),
@@ -1589,12 +1579,12 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
             pw.Table(
               border: pw.TableBorder.all(color: PdfColors.grey300, width: 0.5),
               columnWidths: {
-                0: const pw.FixedColumnWidth(20), // Date
-                1: const pw.FixedColumnWidth(90), // Town Worked
+                0: const pw.FixedColumnWidth(27), // Date
+                1: const pw.FlexColumnWidth(1.3), // Town Worked
                 2: const pw.FixedColumnWidth(30), // Visits Doc
                 3: const pw.FixedColumnWidth(30), // Visits Chem
-                4: const pw.FixedColumnWidth(70), // From
-                5: const pw.FixedColumnWidth(70), // To
+                4: const pw.FlexColumnWidth(1.0), // From
+                5: const pw.FlexColumnWidth(1.0), // To
                 6: const pw.FixedColumnWidth(35), // TA Rs.
                 7: const pw.FixedColumnWidth(35), // HQ Rs.
                 8: const pw.FixedColumnWidth(35), // EX-HQ Rs.
@@ -1604,8 +1594,8 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
                 12: const pw.FixedColumnWidth(35), // Meeting Allow
                 13: const pw.FixedColumnWidth(35), // Other Rs.
                 14: const pw.FixedColumnWidth(35), // Pocket Allow
-                15: const pw.FixedColumnWidth(40), // Refreshment
-                16: const pw.FixedColumnWidth(40), // Hotel Stay
+                15: const pw.FixedColumnWidth(48), // Refreshment
+                16: const pw.FixedColumnWidth(60), // Accommodation
                 17: const pw.FixedColumnWidth(35), // Meal
                 18: const pw.FixedColumnWidth(50), // Total Rs
               },
@@ -1614,8 +1604,8 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
                   decoration: const pw.BoxDecoration(color: PdfColor.fromInt(0xFF0B8482)),
                   children: tableHeaders.map((h) => pw.Container(
                     alignment: pw.Alignment.center,
-                    padding: const pw.EdgeInsets.symmetric(vertical: 2),
-                    child: pw.Text(h, style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 8.5), textAlign: pw.TextAlign.center),
+                    padding: const pw.EdgeInsets.symmetric(vertical: 2, horizontal: 1.5),
+                    child: pw.Text(h, style: pw.TextStyle(color: PdfColors.white, fontWeight: pw.FontWeight.bold, fontSize: 7.0), textAlign: pw.TextAlign.center),
                   )).toList(),
                 ),
                 ...List.generate(daysInMonth, (index) {
@@ -1684,7 +1674,7 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
                 ),
               ],
             ),
-            pw.SizedBox(height: 5),
+            pw.SizedBox(height: 6),
             // Footer Section
             pw.Row(
               crossAxisAlignment: pw.CrossAxisAlignment.start,
@@ -1749,43 +1739,25 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
                           ),
                           pw.TableRow(
                             children: [
-                              pw.Padding(padding: const pw.EdgeInsets.all(1.5), child: pw.Text("A. Stationery & Postage", style: pw.TextStyle(fontSize: 7.0))),
-                              pw.Padding(padding: const pw.EdgeInsets.all(1.5), child: pw.Text(claimsStationery > 0 ? _fmt(claimsStationery) : "0", style: pw.TextStyle(fontSize: 7.0), textAlign: pw.TextAlign.right)),
+                              pw.Padding(padding: const pw.EdgeInsets.all(1.5), child: pw.Text("Communication allowance", style: pw.TextStyle(fontSize: 7.0))),
+                              pw.Padding(padding: const pw.EdgeInsets.all(1.5), child: pw.Text(claimsCommunication > 0 ? _fmt(claimsCommunication) : "0", style: pw.TextStyle(fontSize: 7.0), textAlign: pw.TextAlign.right)),
                             ],
                           ),
                           pw.TableRow(
                             children: [
-                              pw.Padding(padding: const pw.EdgeInsets.all(1.5), child: pw.Text("B. Couriers", style: pw.TextStyle(fontSize: 7.0))),
-                              pw.Padding(padding: const pw.EdgeInsets.all(1.5), child: pw.Text(claimsCourier > 0 ? _fmt(claimsCourier) : "0", style: pw.TextStyle(fontSize: 7.0), textAlign: pw.TextAlign.right)),
+                              pw.Padding(padding: const pw.EdgeInsets.all(1.5), child: pw.Text("Petrol", style: pw.TextStyle(fontSize: 7.0))),
+                              pw.Padding(padding: const pw.EdgeInsets.all(1.5), child: pw.Text(claimsPetrol > 0 ? _fmt(claimsPetrol) : "0", style: pw.TextStyle(fontSize: 7.0), textAlign: pw.TextAlign.right)),
                             ],
                           ),
                           pw.TableRow(
                             children: [
-                              pw.Padding(padding: const pw.EdgeInsets.all(1.5), child: pw.Text("C. Mobile / Internet", style: pw.TextStyle(fontSize: 7.0))),
-                              pw.Padding(padding: const pw.EdgeInsets.all(1.5), child: pw.Text(claimsMobileInternet > 0 ? _fmt(claimsMobileInternet) : "0", style: pw.TextStyle(fontSize: 7.0), textAlign: pw.TextAlign.right)),
+                              pw.Padding(padding: const pw.EdgeInsets.all(1.5), child: pw.Text("Laundry & hygiene", style: pw.TextStyle(fontSize: 7.0))),
+                              pw.Padding(padding: const pw.EdgeInsets.all(1.5), child: pw.Text(claimsLaundry > 0 ? _fmt(claimsLaundry) : "0", style: pw.TextStyle(fontSize: 7.0), textAlign: pw.TextAlign.right)),
                             ],
                           ),
                           pw.TableRow(
                             children: [
-                              pw.Padding(padding: const pw.EdgeInsets.all(1.5), child: pw.Text("D. Sample Clearing", style: pw.TextStyle(fontSize: 7.0))),
-                              pw.Padding(padding: const pw.EdgeInsets.all(1.5), child: pw.Text(claimsSample > 0 ? _fmt(claimsSample) : "0", style: pw.TextStyle(fontSize: 7.0), textAlign: pw.TextAlign.right)),
-                            ],
-                          ),
-                          pw.TableRow(
-                            children: [
-                              pw.Padding(padding: const pw.EdgeInsets.all(1.5), child: pw.Text("E. Stationary", style: pw.TextStyle(fontSize: 7.0))),
-                              pw.Padding(padding: const pw.EdgeInsets.all(1.5), child: pw.Text(claimsStationary > 0 ? _fmt(claimsStationary) : "0", style: pw.TextStyle(fontSize: 7.0), textAlign: pw.TextAlign.right)),
-                            ],
-                          ),
-                          pw.TableRow(
-                            children: [
-                              pw.Padding(padding: const pw.EdgeInsets.all(1.5), child: pw.Text("F. Award", style: pw.TextStyle(fontSize: 7.0))),
-                              pw.Padding(padding: const pw.EdgeInsets.all(1.5), child: pw.Text(claimsAward > 0 ? _fmt(claimsAward) : "0", style: pw.TextStyle(fontSize: 7.0), textAlign: pw.TextAlign.right)),
-                            ],
-                          ),
-                          pw.TableRow(
-                            children: [
-                              pw.Padding(padding: const pw.EdgeInsets.all(1.5), child: pw.Text("G. Misc. Claims (Hotel/Meal/Toll/etc.)", style: pw.TextStyle(fontSize: 7.0))),
+                              pw.Padding(padding: const pw.EdgeInsets.all(1.5), child: pw.Text("Misc", style: pw.TextStyle(fontSize: 7.0))),
                               pw.Padding(padding: const pw.EdgeInsets.all(1.5), child: pw.Text(claimsMisc > 0 ? _fmt(claimsMisc) : "0", style: pw.TextStyle(fontSize: 7.0), textAlign: pw.TextAlign.right)),
                             ],
                           ),
@@ -1820,7 +1792,7 @@ class _ExpenseSummaryScreenState extends State<ExpenseSummaryScreen>
                             pw.Row(
                               mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                               children: [
-                                pw.Text("Total Monthly Claims (A-E):", style: pw.TextStyle(fontSize: 8.0, color: PdfColors.grey700)),
+                                pw.Text("Total Monthly Claims:", style: pw.TextStyle(fontSize: 8.0, color: PdfColors.grey700)),
                                 pw.Text("Rs. ${_fmt(claimsTotal)}", style: pw.TextStyle(fontSize: 8.0, fontWeight: pw.FontWeight.bold)),
                               ],
                             ),

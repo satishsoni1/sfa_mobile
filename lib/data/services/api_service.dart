@@ -9,12 +9,17 @@ import 'package:zforce/data/models/attendance_models.dart';
 import 'package:zforce/data/models/visit_report.dart';
 import '../models/doctor.dart' show Doctor;
 import '../models/tour_plan.dart' show TourPlan;
+import '../models/unlock_request_models.dart';
 import '../models/user_model.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class ApiService {
   // Android Emulator uses 10.0.2.2. For Real Device use your PC IP (e.g., 192.168.1.5)
   static const String baseUrl = 'https://auropharma.globalspace.in/api';
+
+  final http.Client? _client;
+
+  ApiService({http.Client? client}) : _client = client;
 
   String _errorMessageFromBody(String body) {
     try {
@@ -612,9 +617,9 @@ class ApiService {
 
   Future<List<dynamic>> getSubordinates() async {
     final token = await getToken();
-    final response = await http.get(
+    final response = await _sendGet(
       Uri.parse('$baseUrl/app/manager/subordinates'),
-      headers: {'Authorization': 'Bearer $token'},
+      {'Authorization': 'Bearer $token'},
     );
     return jsonDecode(response.body)['data'];
   }
@@ -737,11 +742,11 @@ class ApiService {
     }
 
     final uri = Uri.parse('$baseUrl/dcr/unlock');
-    final response = await http.post(uri, headers: {
+    final response = await _sendPost(uri, {
       'Authorization': 'Bearer $token',
       'Accept': 'application/json',
       'Content-Type': 'application/x-www-form-urlencoded',
-    }, body: fields);
+    }, fields);
 
     final decoded = jsonDecode(response.body);
     if (decoded is Map<String, dynamic>) return decoded;
@@ -753,7 +758,7 @@ class ApiService {
     final token = await getToken();
     final uri = Uri.parse(
         '$baseUrl/dcr/status?employee_id=$employeeId');
-    final response = await http.get(uri, headers: {
+    final response = await _sendGet(uri, {
       'Authorization': 'Bearer $token',
       'Accept': 'application/json',
     });
@@ -811,6 +816,315 @@ class ApiService {
   Future<List<Map<String, dynamic>>> fetchDcrRequests({required int employeeId}) async {
     final result = await fetchDcrRequestsData(employeeId: employeeId);
     return result.requests;
+  }
+
+  // --- CENTRALIZED UNLOCK REQUESTS (/api/unlock-requests) ---
+
+  Future<http.Response> _sendGet(Uri uri, Map<String, String> headers) {
+    final client = _client;
+    return client != null
+        ? client.get(uri, headers: headers)
+        : http.get(uri, headers: headers);
+  }
+
+  Future<http.Response> _sendPost(
+    Uri uri,
+    Map<String, String> headers,
+    Object? body,
+  ) {
+    final client = _client;
+    return client != null
+        ? client.post(uri, headers: headers, body: body)
+        : http.post(uri, headers: headers, body: body);
+  }
+
+  Map<String, dynamic> _decodeUnlockResponse(
+    http.Response response,
+    String fallbackError,
+  ) {
+    Map<String, dynamic>? decoded;
+    try {
+      final raw = jsonDecode(response.body);
+      if (raw is Map<String, dynamic>) {
+        decoded = raw;
+      } else if (raw is Map) {
+        decoded = Map<String, dynamic>.from(raw);
+      }
+    } catch (_) {
+    }
+
+    final hasErrorFlag = decoded?['error'] == true || decoded?['success'] == false;
+    if (response.statusCode < 200 || response.statusCode >= 300 || hasErrorFlag) {
+      String msg = decoded?['message']?.toString().trim() ?? '';
+      final errors = decoded?['errors'];
+      if (errors is Map && errors.isNotEmpty) {
+        final fieldErrors = <String>[];
+        for (final val in errors.values) {
+          if (val is List && val.isNotEmpty) {
+            fieldErrors.add(val.first.toString());
+          } else if (val != null) {
+            fieldErrors.add(val.toString());
+          }
+        }
+        if (fieldErrors.isNotEmpty) {
+          msg = msg.isEmpty ? fieldErrors.join(' ') : '$msg (${fieldErrors.join(' ')})';
+        }
+      }
+      if (msg.isEmpty) {
+        msg = '$fallbackError (${response.statusCode})';
+      }
+      throw UnlockApiException(msg, statusCode: response.statusCode);
+    }
+
+    if (decoded == null) {
+      throw UnlockApiException(fallbackError, statusCode: response.statusCode);
+    }
+    return decoded;
+  }
+
+  /// 1. GET /api/unlock-requests/types
+  Future<List<UnlockRequestType>> fetchUnlockRequestTypes() async {
+    final uri = Uri.parse('$baseUrl/unlock-requests/types');
+    final response = await _sendGet(uri, await _getHeaders());
+    final decoded = _decodeUnlockResponse(
+      response,
+      'Failed to load unlock request types',
+    );
+
+    final data = decoded['data'];
+    dynamic rawTypes;
+    if (data is Map) {
+      rawTypes = data['types'];
+    } else if (data is List) {
+      rawTypes = data;
+    } else {
+      rawTypes = decoded['types'];
+    }
+
+    if (rawTypes is! List) return const [];
+
+    final types = rawTypes
+        .whereType<Map>()
+        .map((e) => UnlockRequestType.fromJson(Map<String, dynamic>.from(e)))
+        .where((t) => t.isActive && t.code.isNotEmpty)
+        .toList();
+    types.sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    return types;
+  }
+
+  /// 2. GET /api/unlock-requests/status
+  Future<Map<String, UnlockTypeStatus>> fetchUnlockRequestStatus({
+    required int employeeId,
+    String? requestType,
+    int? month,
+    int? year,
+  }) async {
+    final queryParams = <String, String>{
+      'employee_id': employeeId.toString(),
+      if (requestType != null && requestType.trim().isNotEmpty)
+        'request_type': requestType.trim(),
+      if (month != null) 'month': month.toString(),
+      if (year != null) 'year': year.toString(),
+    };
+
+    final uri = Uri.parse('$baseUrl/unlock-requests/status')
+        .replace(queryParameters: queryParams);
+    final response = await _sendGet(uri, await _getHeaders());
+    final decoded = _decodeUnlockResponse(
+      response,
+      'Failed to fetch unlock request status',
+    );
+
+    final rawData = decoded['data'];
+    if (rawData is! Map) return const {};
+
+    final result = <String, UnlockTypeStatus>{};
+    for (final entry in rawData.entries) {
+      if (entry.value is Map) {
+        result[entry.key.toString().toUpperCase()] = UnlockTypeStatus.fromJson(
+          Map<String, dynamic>.from(entry.value as Map),
+        );
+      }
+    }
+    return result;
+  }
+
+  /// 3. POST /api/unlock-requests/raise
+  Future<({bool success, String message, UnlockRequestItem? request})>
+      raiseUnlockRequest({
+    required int employeeId,
+    required String requestType,
+    required String reason,
+    int? month,
+    int? year,
+    String? fromDate,
+    String? toDate,
+    Map<String, dynamic>? metadata,
+  }) async {
+    final payload = <String, dynamic>{
+      'employee_id': employeeId,
+      'request_type': requestType,
+      'reason': reason,
+      'month': ?month,
+      'year': ?year,
+      if (fromDate != null && fromDate.isNotEmpty) 'from_date': fromDate,
+      if (toDate != null && toDate.isNotEmpty) 'to_date': toDate,
+      if (metadata != null && metadata.isNotEmpty) 'metadata': metadata,
+    };
+
+    final uri = Uri.parse('$baseUrl/unlock-requests/raise');
+    final response = await _sendPost(
+      uri,
+      await _getHeaders(),
+      jsonEncode(payload),
+    );
+    final decoded = _decodeUnlockResponse(
+      response,
+      'Failed to submit unlock request',
+    );
+
+    final rawData = decoded['data'];
+    final item = rawData is Map
+        ? UnlockRequestItem.fromJson(Map<String, dynamic>.from(rawData))
+        : null;
+    return (
+      success: true,
+      message: decoded['message']?.toString() ??
+          'Unlock request submitted successfully.',
+      request: item,
+    );
+  }
+
+  /// 4. GET /api/unlock-requests/list
+  Future<UnlockRequestsListResult> fetchUnlockRequestsList({
+    required int employeeId,
+    String? requestType,
+    String status = 'PENDING',
+    int? targetEmployeeId,
+  }) async {
+    final queryParams = <String, String>{
+      'employee_id': employeeId.toString(),
+      if (requestType != null && requestType.trim().isNotEmpty)
+        'request_type': requestType.trim(),
+      if (status.trim().isNotEmpty) 'status': status.trim(),
+      if (targetEmployeeId != null)
+        'target_employee_id': targetEmployeeId.toString(),
+    };
+
+    final uri = Uri.parse('$baseUrl/unlock-requests/list')
+        .replace(queryParameters: queryParams);
+    final response = await _sendGet(uri, await _getHeaders());
+    final decoded = _decodeUnlockResponse(
+      response,
+      'Failed to load unlock requests list',
+    );
+
+    final data = decoded['data'];
+    final rawRequests = data is Map ? data['requests'] : decoded['requests'];
+    final requests = rawRequests is List
+        ? rawRequests
+            .whereType<Map>()
+            .map((e) => UnlockRequestItem.fromJson(Map<String, dynamic>.from(e)))
+            .toList()
+        : const <UnlockRequestItem>[];
+
+    final rawCount = data is Map ? data['count'] : decoded['count'];
+    final count = rawCount is num
+        ? rawCount.toInt()
+        : (int.tryParse(rawCount?.toString() ?? '') ?? requests.length);
+
+    return UnlockRequestsListResult(requests: requests, count: count);
+  }
+
+  /// 5. GET /api/unlock-requests/details/{id}
+  Future<UnlockRequestItem> fetchUnlockRequestDetails({required int id}) async {
+    final uri = Uri.parse('$baseUrl/unlock-requests/details/$id');
+    final response = await _sendGet(uri, await _getHeaders());
+    final decoded = _decodeUnlockResponse(
+      response,
+      'Failed to load unlock request details',
+    );
+
+    final data = decoded['data'];
+    if (data is Map) {
+      return UnlockRequestItem.fromJson(Map<String, dynamic>.from(data));
+    }
+    throw const UnlockApiException('Unexpected details response format');
+  }
+
+  /// 6. POST /api/unlock-requests/action
+  Future<({bool success, String message, UnlockRequestItem? request})>
+      actionUnlockRequest({
+    required int requestId,
+    required String action,
+    String? remarks,
+    required int managerId,
+  }) async {
+    final uri = Uri.parse('$baseUrl/unlock-requests/action');
+    final response = await _sendPost(
+      uri,
+      await _getHeaders(),
+      jsonEncode({
+        'request_id': requestId,
+        'action': action,
+        'remarks': (remarks ?? '').trim(),
+        'manager_id': managerId,
+      }),
+    );
+    final decoded = _decodeUnlockResponse(
+      response,
+      'Failed to process unlock request action',
+    );
+
+    final rawData = decoded['data'];
+    final item = rawData is Map
+        ? UnlockRequestItem.fromJson(Map<String, dynamic>.from(rawData))
+        : null;
+    return (
+      success: true,
+      message: decoded['message']?.toString() ?? 'Action processed successfully.',
+      request: item,
+    );
+  }
+
+  /// 7. GET /api/unlock-requests/history/{employee_id}
+  Future<UnlockHistoryResult> fetchUnlockRequestHistory({
+    required int employeeId,
+    String? requestType,
+  }) async {
+    final queryParams = <String, String>{
+      if (requestType != null && requestType.trim().isNotEmpty)
+        'request_type': requestType.trim(),
+    };
+    final baseUri = Uri.parse('$baseUrl/unlock-requests/history/$employeeId');
+    final uri = queryParams.isEmpty
+        ? baseUri
+        : baseUri.replace(queryParameters: queryParams);
+
+    final response = await _sendGet(uri, await _getHeaders());
+    final decoded = _decodeUnlockResponse(
+      response,
+      'Failed to fetch unlock request history',
+    );
+
+    final data = decoded['data'];
+    final rawEmp = decoded['employee'] ?? (data is Map ? data['employee'] : null);
+    final empMap = rawEmp is Map ? Map<String, dynamic>.from(rawEmp) : null;
+
+    final rawHistory =
+        decoded['history'] ?? (data is Map ? data['history'] : null);
+    final history = rawHistory is List
+        ? rawHistory
+            .whereType<Map>()
+            .map((e) => UnlockHistoryEntry.fromJson(Map<String, dynamic>.from(e)))
+            .toList()
+        : const <UnlockHistoryEntry>[];
+
+    return UnlockHistoryResult(
+      employeeName: empMap?['name']?.toString(),
+      employeeCode: empMap?['employee_code']?.toString(),
+      history: history,
+    );
   }
 
   // 3. Get Leave History List
