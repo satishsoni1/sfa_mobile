@@ -35,21 +35,31 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
 
   // "My Priorities" State
   bool _isLoadingMy = true;
+  bool _isRefreshingMy = false;
   String? _myError;
   List<BrandPriorityBrand> _myBrands = [];
   int _myMinRequiredBrands = 8;
   List<MclDoctorPriority> _myDoctors = [];
   PrioritySummary? _mySummary;
   PriorityEmployeeInfo? _myEmployee;
+  int? _myFocusedDoctorId;
+  int? _myLastSavedDoctorId;
+  final GlobalKey _myTargetDoctorKey = GlobalKey();
+  BuildContext? _myListScrollContext;
 
   // "Team Priorities" State
   bool _isLoadingTeam = false;
+  bool _isRefreshingTeam = false;
   String? _teamError;
   List<BrandPriorityBrand> _teamBrands = [];
   int _teamMinRequiredBrands = 8;
   List<MclDoctorPriority> _teamDoctors = [];
   PrioritySummary? _teamSummary;
   PriorityEmployeeInfo? _teamEmployee;
+  int? _teamFocusedDoctorId;
+  int? _teamLastSavedDoctorId;
+  final GlobalKey _teamTargetDoctorKey = GlobalKey();
+  BuildContext? _teamListScrollContext;
 
   // Filter & Search
   String _activeFilter = 'all';
@@ -128,9 +138,14 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
     }
   }
 
-  Future<void> _loadMyData() async {
+  Future<void> _loadMyData({bool silent = false}) async {
+    final bool showFullLoader = !silent || _myDoctors.isEmpty;
     setState(() {
-      _isLoadingMy = true;
+      if (showFullLoader) {
+        _isLoadingMy = true;
+      } else {
+        _isRefreshingMy = true;
+      }
       _myError = null;
     });
 
@@ -175,21 +190,30 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
           _mySummary = summary;
           _myEmployee = emp;
           _isLoadingMy = false;
+          _isRefreshingMy = false;
         });
       }
     } catch (e) {
       if (mounted) {
         setState(() {
-          _myError = e.toString().replaceAll('Exception:', '').trim();
+          if (showFullLoader) {
+            _myError = e.toString().replaceAll('Exception:', '').trim();
+          }
           _isLoadingMy = false;
+          _isRefreshingMy = false;
         });
       }
     }
   }
 
-  Future<void> _loadTeamData(int subId) async {
+  Future<void> _loadTeamData(int subId, {bool silent = false}) async {
+    final bool showFullLoader = !silent || _teamDoctors.isEmpty;
     setState(() {
-      _isLoadingTeam = true;
+      if (showFullLoader) {
+        _isLoadingTeam = true;
+      } else {
+        _isRefreshingTeam = true;
+      }
       _teamError = null;
     });
 
@@ -234,13 +258,17 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
           _teamSummary = summary;
           _teamEmployee = emp;
           _isLoadingTeam = false;
+          _isRefreshingTeam = false;
         });
       }
     } catch (e) {
       if (mounted) {
         setState(() {
-          _teamError = e.toString().replaceAll('Exception:', '').trim();
+          if (showFullLoader) {
+            _teamError = e.toString().replaceAll('Exception:', '').trim();
+          }
           _isLoadingTeam = false;
+          _isRefreshingTeam = false;
         });
       }
     }
@@ -257,9 +285,14 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
 
   List<MclDoctorPriority> _getFilteredDoctors({required bool isTeam}) {
     final list = isTeam ? _teamDoctors : _myDoctors;
+    final int? savedId = isTeam ? _teamLastSavedDoctorId : _myLastSavedDoctorId;
     return list.where((doc) {
       if (_activeFilter == 'mapped' && !doc.isPrioritized) return false;
-      if (_activeFilter == 'unmapped' && doc.isPrioritized) return false;
+      if (_activeFilter == 'unmapped' &&
+          doc.isPrioritized &&
+          doc.doctorId != savedId) {
+        return false;
+      }
       if (_activeFilter == 'pathfinder' &&
           doc.pathfinderBrandCount <= 0 &&
           doc.pathfinderBrands.isEmpty) {
@@ -900,12 +933,67 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
     );
   }
 
+  Future<void> _scrollToDoctorById(
+    int doctorId, {
+    required bool isTeam,
+    bool alignToTop = true,
+  }) async {
+    if (!mounted) return;
+    final targetKey = isTeam ? _teamTargetDoctorKey : _myTargetDoctorKey;
+    final listCtx = isTeam ? _teamListScrollContext : _myListScrollContext;
+
+    final ctx = targetKey.currentContext;
+    if (ctx != null) {
+      if (!alignToTop) return;
+      await Scrollable.ensureVisible(
+        ctx,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+        alignment: 0.04,
+      );
+      return;
+    }
+
+    final filteredDocs = _getFilteredDoctors(isTeam: isTeam);
+    final idx = filteredDocs.indexWhere((d) => d.doctorId == doctorId);
+    if (idx < 0 || listCtx == null || !listCtx.mounted) return;
+
+    final scrollCtrl = PrimaryScrollController.maybeOf(listCtx);
+    if (scrollCtrl == null || !scrollCtrl.hasClients) return;
+
+    final double maxExtent = scrollCtrl.position.maxScrollExtent;
+    final double approxOffset = filteredDocs.length > 1 && maxExtent > 0
+        ? ((idx / filteredDocs.length) * maxExtent).clamp(0.0, maxExtent)
+        : (idx * 165.0).clamp(0.0, maxExtent);
+    scrollCtrl.jumpTo(approxOffset);
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final afterCtx = targetKey.currentContext;
+      if (afterCtx != null) {
+        Scrollable.ensureVisible(
+          afterCtx,
+          duration: const Duration(milliseconds: 250),
+          curve: Curves.easeOutCubic,
+          alignment: alignToTop ? 0.04 : 0.2,
+        );
+      }
+    });
+  }
+
   Widget _buildDoctorPrioritiesTab({required bool isTeam}) {
     final isLoading = isTeam ? _isLoadingTeam : _isLoadingMy;
+    final isRefreshing = isTeam ? _isRefreshingTeam : _isRefreshingMy;
     final error = isTeam ? _teamError : _myError;
     final availableBrands = isTeam ? _teamBrands : _myBrands;
     final minRequired = isTeam ? _teamMinRequiredBrands : _myMinRequiredBrands;
     final filteredDocs = _getFilteredDoctors(isTeam: isTeam);
+    final int? focusedDoctorId = isTeam ? _teamFocusedDoctorId : _myFocusedDoctorId;
+    final int? lastSavedDoctorId = isTeam ? _teamLastSavedDoctorId : _myLastSavedDoctorId;
+    final targetKey = isTeam ? _teamTargetDoctorKey : _myTargetDoctorKey;
+    final int targetIndex = focusedDoctorId != null
+        ? filteredDocs.indexWhere((d) => d.doctorId == focusedDoctorId)
+        : -1;
 
     if (isTeam && _subordinates.isEmpty) {
       return Center(
@@ -920,6 +1008,12 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
       children: [
         if (isTeam) _buildSubordinateSelectorBanner(),
         _buildSearchAndFilterBar(),
+        if (isRefreshing)
+          const LinearProgressIndicator(
+            minHeight: 2.5,
+            color: _purple,
+            backgroundColor: Color(0xFFEDE7F6),
+          ),
         Expanded(
           child: isLoading
               ? const Center(child: CircularProgressIndicator(color: _purple))
@@ -932,24 +1026,42 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
                           onRefresh: () async {
                             if (isTeam) {
                               if (_selectedSubId != null) {
-                                await _loadTeamData(_selectedSubId!);
+                                await _loadTeamData(_selectedSubId!, silent: true);
                               }
                             } else {
-                              await _loadMyData();
+                              await _loadMyData(silent: true);
                             }
                           },
-                          child: ListView.builder(
-                            padding: const EdgeInsets.fromLTRB(14, 10, 14, 90),
-                            itemCount: filteredDocs.length,
-                            itemBuilder: (ctx, idx) {
-                              return Padding(
-                                padding: const EdgeInsets.only(bottom: 10),
-                                child: _buildDoctorCard(
-                                  doctor: filteredDocs[idx],
-                                  availableBrands: availableBrands,
-                                  minRequiredBrands: minRequired,
-                                  isTeam: isTeam,
+                          child: Builder(
+                            builder: (listCtx) {
+                              if (isTeam) {
+                                _teamListScrollContext = listCtx;
+                              } else {
+                                _myListScrollContext = listCtx;
+                              }
+                              return ListView.builder(
+                                key: PageStorageKey<String>(
+                                  'dr_priority_list_${isTeam ? 'team' : 'my'}',
                                 ),
+                                padding: const EdgeInsets.fromLTRB(14, 10, 14, 90),
+                                itemCount: filteredDocs.length,
+                                itemBuilder: (ctx, idx) {
+                                  final doc = filteredDocs[idx];
+                                  return Padding(
+                                    key: ValueKey(
+                                      'doc_row_${isTeam ? 'team' : 'my'}_${doc.doctorId}_$idx',
+                                    ),
+                                    padding: const EdgeInsets.only(bottom: 10),
+                                    child: _buildDoctorCard(
+                                      cardKey: idx == targetIndex ? targetKey : null,
+                                      doctor: doc,
+                                      availableBrands: availableBrands,
+                                      minRequiredBrands: minRequired,
+                                      isTeam: isTeam,
+                                      isRecentlySaved: doc.doctorId == lastSavedDoctorId,
+                                    ),
+                                  );
+                                },
                               );
                             },
                           ),
@@ -1087,7 +1199,12 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
   Widget _filterChip(String key, String label) {
     final isSelected = _activeFilter == key;
     return GestureDetector(
-      onTap: () => setState(() => _activeFilter = key),
+      onTap: () => setState(() {
+        _activeFilter = key;
+        if (key != 'unmapped') {
+          _myLastSavedDoctorId = null;
+        }
+      }),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
         padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
@@ -1108,10 +1225,12 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
   }
 
   Widget _buildDoctorCard({
+    Key? cardKey,
     required MclDoctorPriority doctor,
     required List<BrandPriorityBrand> availableBrands,
     required int minRequiredBrands,
     required bool isTeam,
+    bool isRecentlySaved = false,
   }) {
     final isEditable = !isTeam && !doctor.isApproved;
     final cleanCoreName = doctor.cleanNameWithoutPrefix;
@@ -1125,16 +1244,19 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
         doctor.isPrioritized;
 
     return Container(
+      key: cardKey,
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: isRecentlySaved ? const Color(0xFFF0FDF4) : Colors.white,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: doctor.isRejected
               ? Colors.red.shade200
-              : (doctor.isApproved || isDraft)
-                  ? Colors.green.shade400
-                  : Colors.grey.shade200,
-          width: isDraft ? 1.5 : 1.1,
+              : isRecentlySaved
+                  ? Colors.green.shade600
+                  : (doctor.isApproved || isDraft)
+                      ? Colors.green.shade400
+                      : Colors.grey.shade200,
+          width: isRecentlySaved ? 1.8 : (isDraft ? 1.5 : 1.1),
         ),
         boxShadow: [
           BoxShadow(
@@ -1150,6 +1272,13 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
           onTap: () async {
+            setState(() {
+              if (isTeam) {
+                _teamFocusedDoctorId = doctor.doctorId;
+              } else {
+                _myFocusedDoctorId = doctor.doctorId;
+              }
+            });
             final result = await Navigator.push<bool>(
               context,
               MaterialPageRoute(
@@ -1161,12 +1290,38 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
                 ),
               ),
             );
+            if (!mounted) return;
             if (result == true) {
+              setState(() {
+                if (isTeam) {
+                  _teamFocusedDoctorId = doctor.doctorId;
+                  _teamLastSavedDoctorId = doctor.doctorId;
+                } else {
+                  _myFocusedDoctorId = doctor.doctorId;
+                  _myLastSavedDoctorId = doctor.doctorId;
+                }
+              });
               if (isTeam && _selectedSubId != null) {
-                _loadTeamData(_selectedSubId!);
+                await _loadTeamData(_selectedSubId!, silent: true);
               } else {
-                _loadMyData();
+                await _loadMyData(silent: true);
               }
+              if (!mounted) return;
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                _scrollToDoctorById(
+                  doctor.doctorId,
+                  isTeam: isTeam,
+                  alignToTop: true,
+                );
+              });
+            } else {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                _scrollToDoctorById(
+                  doctor.doctorId,
+                  isTeam: isTeam,
+                  alignToTop: false,
+                );
+              });
             }
           },
           child: Padding(
