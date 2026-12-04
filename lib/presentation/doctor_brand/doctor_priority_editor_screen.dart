@@ -80,16 +80,8 @@ class _DoctorPriorityEditorScreenState
         .any((b) => b.trim().toLowerCase() == lower);
   }
 
-  List<String> get _missingPathfinderBrands {
-    return widget.doctor.pathfinderBrands
-        .where((b) => !_isBrandAdded(b))
-        .toList();
-  }
-
   bool get _hasMinBrands => _priorities.length >= widget.minRequiredBrands;
-  bool get _hasAllPathfinderBrands => _missingPathfinderBrands.isEmpty;
-  bool get _canSave =>
-      !widget.isReadOnly && _hasMinBrands && _hasAllPathfinderBrands;
+  bool get _canSave => !widget.isReadOnly && _hasMinBrands;
 
   void _onReorder(int oldIndex, int newIndex) {
     if (widget.isReadOnly) return;
@@ -142,14 +134,6 @@ class _DoctorPriorityEditorScreenState
     if (!_hasMinBrands) {
       _showSnack(
         'Minimum ${widget.minRequiredBrands} brand priorities required (current: ${_priorities.length}).',
-        Colors.red.shade700,
-      );
-      return;
-    }
-
-    if (!_hasAllPathfinderBrands) {
-      _showSnack(
-        'All Pathfinder brands must be included. Missing: ${_missingPathfinderBrands.join(", ")}',
         Colors.red.shade700,
       );
       return;
@@ -231,7 +215,7 @@ class _DoctorPriorityEditorScreenState
             Text(
               _canSave
                   ? 'You have unsaved brand priority changes for $_cleanDoctorName. Do you want to save them before leaving, or discard your changes?'
-                  : 'You have unsaved brand priority changes for $_cleanDoctorName (${!_hasMinBrands ? 'minimum ${widget.minRequiredBrands} brands required' : 'missing mandatory Pathfinder brands'}). If you leave now, your changes will be lost.',
+                  : 'You have unsaved brand priority changes for $_cleanDoctorName (minimum ${widget.minRequiredBrands} brands required). If you leave now, your changes will be lost.',
               style: GoogleFonts.poppins(fontSize: 13, height: 1.45),
             ),
             const SizedBox(height: 20),
@@ -455,9 +439,10 @@ class _DoctorPriorityEditorScreenState
   // ─── Rule progress banner ─────────────────────────────────────────────────
 
   Widget _buildRuleBanner() {
-    final met = _hasMinBrands && _hasAllPathfinderBrands;
-    final progress =
-        (_priorities.length / widget.minRequiredBrands).clamp(0.0, 1.0);
+    final met = _hasMinBrands;
+    final progress = widget.minRequiredBrands <= 0
+        ? 1.0
+        : (_priorities.length / widget.minRequiredBrands).clamp(0.0, 1.0);
 
     return Container(
       margin: const EdgeInsets.fromLTRB(14, 10, 14, 4),
@@ -527,13 +512,9 @@ class _DoctorPriorityEditorScreenState
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Icon(
-                  _hasAllPathfinderBrands
-                      ? Icons.check_circle_rounded
-                      : Icons.warning_amber_rounded,
+                  Icons.bolt_rounded,
                   size: 15,
-                  color: _hasAllPathfinderBrands
-                      ? Colors.green.shade600
-                      : Colors.red.shade600,
+                  color: Colors.deepOrange.shade600,
                 ),
                 const SizedBox(width: 6),
                 Expanded(
@@ -541,13 +522,11 @@ class _DoctorPriorityEditorScreenState
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Mandatory Pathfinder brands:',
+                        'Pathfinder brands:',
                         style: GoogleFonts.poppins(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
-                          color: _hasAllPathfinderBrands
-                              ? Colors.green.shade800
-                              : Colors.red.shade800,
+                          color: Colors.deepOrange.shade800,
                         ),
                       ),
                       const SizedBox(height: 5),
@@ -562,25 +541,25 @@ class _DoctorPriorityEditorScreenState
                             decoration: BoxDecoration(
                               color: added
                                   ? Colors.green.shade50
-                                  : Colors.red.shade50,
+                                  : Colors.orange.shade50,
                               borderRadius: BorderRadius.circular(5),
                               border: Border.all(
                                 color: added
                                     ? Colors.green.shade300
-                                    : Colors.red.shade300,
+                                    : Colors.orange.shade200,
                               ),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(
-                                  added ? Icons.check_rounded : Icons.close_rounded,
-                                  size: 10,
-                                  color: added
-                                      ? Colors.green.shade700
-                                      : Colors.red.shade700,
-                                ),
-                                const SizedBox(width: 3),
+                                if (added) ...[
+                                  Icon(
+                                    Icons.check_rounded,
+                                    size: 10,
+                                    color: Colors.green.shade700,
+                                  ),
+                                  const SizedBox(width: 3),
+                                ],
                                 Text(
                                   b,
                                   style: GoogleFonts.poppins(
@@ -588,7 +567,7 @@ class _DoctorPriorityEditorScreenState
                                     fontWeight: FontWeight.w600,
                                     color: added
                                         ? Colors.green.shade800
-                                        : Colors.red.shade800,
+                                        : Colors.deepOrange.shade800,
                                   ),
                                 ),
                               ],
@@ -1378,7 +1357,7 @@ class _AddBrandSheetState extends State<_AddBrandSheet> {
                                     size: 11, color: Colors.deepOrange),
                                 const SizedBox(width: 2),
                                 Text(
-                                  'Required',
+                                  'Pathfinder',
                                   style: GoogleFonts.poppins(
                                     fontSize: 9.5,
                                     fontWeight: FontWeight.bold,

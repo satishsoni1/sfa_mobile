@@ -1801,7 +1801,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
           _MenuAction(
             Icons.medication_outlined,
-            "Campaign Doctor Selection",
+            "Dr. List Selection",
             Colors.purple,
             () => _navigateTo(const BbaMainScreen()),
           ),

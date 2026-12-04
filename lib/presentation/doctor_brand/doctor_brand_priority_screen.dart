@@ -144,9 +144,9 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
           .whereType<Map>()
           .map((b) => BrandPriorityBrand.fromJson(Map<String, dynamic>.from(b)))
           .toList();
-      final minBrands = (brandData['min_required_brands'] is num)
+      final int? parsedBrandMin = (brandData['min_required_brands'] is num)
           ? (brandData['min_required_brands'] as num).toInt()
-          : (int.tryParse(brandData['min_required_brands']?.toString() ?? '') ?? 8);
+          : int.tryParse(brandData['min_required_brands']?.toString() ?? '');
 
       final docRes = await ApiService().getDoctorBrandPriorityDoctors();
       final docData = (docRes['data'] is Map)
@@ -161,6 +161,7 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
       final summary = docData['summary'] is Map
           ? PrioritySummary.fromJson(Map<String, dynamic>.from(docData['summary'] as Map))
           : null;
+      final minBrands = parsedBrandMin ?? summary?.minRequiredBrands ?? 8;
 
       final emp = docData['employee'] is Map
           ? PriorityEmployeeInfo.fromJson(Map<String, dynamic>.from(docData['employee'] as Map))
@@ -202,9 +203,9 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
           .whereType<Map>()
           .map((b) => BrandPriorityBrand.fromJson(Map<String, dynamic>.from(b)))
           .toList();
-      final minBrands = (brandData['min_required_brands'] is num)
+      final int? parsedBrandMin = (brandData['min_required_brands'] is num)
           ? (brandData['min_required_brands'] as num).toInt()
-          : (int.tryParse(brandData['min_required_brands']?.toString() ?? '') ?? 8);
+          : int.tryParse(brandData['min_required_brands']?.toString() ?? '');
 
       final docRes = await ApiService().getDoctorBrandPriorityDoctors(userId: subId);
       final docData = (docRes['data'] is Map)
@@ -219,6 +220,7 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
       final summary = docData['summary'] is Map
           ? PrioritySummary.fromJson(Map<String, dynamic>.from(docData['summary'] as Map))
           : null;
+      final minBrands = parsedBrandMin ?? summary?.minRequiredBrands ?? 8;
 
       final emp = docData['employee'] is Map
           ? PriorityEmployeeInfo.fromJson(Map<String, dynamic>.from(docData['employee'] as Map))
@@ -1305,7 +1307,7 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
                                 size: 13, color: Colors.deepOrange),
                             const SizedBox(width: 4),
                             Text(
-                              'Mandatory Pathfinder (${doctor.pathfinderBrands.length})',
+                              'Pathfinder Brands (${doctor.pathfinderBrands.length})',
                               style: GoogleFonts.poppins(
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.w600,
