@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../data/models/visit_report.dart';
 import '../../providers/report_provider.dart';
 import 'reporting_screen.dart';
 
@@ -14,6 +15,7 @@ class DailyReportScreen extends StatefulWidget {
 
 class _DailyReportScreenState extends State<DailyReportScreen> {
   DateTime _selectedDate = DateTime.now();
+  final Set<String> _deletingKeys = {};
 
   @override
   void initState() {
@@ -66,6 +68,116 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
         _selectedDate = picked;
       });
       _fetchReportsForDate();
+    }
+  }
+
+  String _reportDeleteKey(VisitReport r) => '${r.doctorId}_${r.id ?? ''}';
+
+  Future<void> _confirmAndDeleteReport(VisitReport r) async {
+    final reportProvider = Provider.of<ReportProvider>(context, listen: false);
+    if (reportProvider.isDaySubmitted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("Cannot delete. Day is already submitted."),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
+
+    final deleteKey = _reportDeleteKey(r);
+    if (_deletingKeys.contains(deleteKey)) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            Icon(Icons.delete_outline_rounded, color: Colors.red.shade600),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                "Delete Visit Report?",
+                style: GoogleFonts.poppins(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 17,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          "Are you sure you want to delete the visit report for ${r.doctorName} on ${DateFormat('dd MMM yyyy').format(_selectedDate)}?",
+          style: GoogleFonts.poppins(fontSize: 13.5, height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(
+              "Cancel",
+              style: GoogleFonts.poppins(color: Colors.grey.shade700),
+            ),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red.shade600,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(
+              "Delete",
+              style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _deletingKeys.add(deleteKey));
+    try {
+      await reportProvider.deleteReport(
+        report: r,
+        date: _selectedDate,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            "Visit report deleted successfully.",
+            style: GoogleFonts.poppins(),
+          ),
+          backgroundColor: Colors.green,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            e.toString().replaceFirst('Exception: ', ''),
+            style: GoogleFonts.poppins(),
+          ),
+          backgroundColor: Colors.red,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _deletingKeys.remove(deleteKey));
+      }
     }
   }
 
@@ -213,6 +325,8 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
                       itemBuilder: (context, index) {
                         final r = reports[index];
                         final bool isSubmitted = reportProvider.isDaySubmitted;
+                        final bool isDeletingThis =
+                            _deletingKeys.contains(_reportDeleteKey(r));
 
                         return Card(
                           elevation: 0,
@@ -224,7 +338,9 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
                           ),
                           child: InkWell(
                             borderRadius: BorderRadius.circular(16),
-                            onTap: () {
+                            onTap: isDeletingThis
+                                ? null
+                                : () {
                               if (isSubmitted) {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   const SnackBar(
@@ -282,24 +398,66 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
                                           ),
                                         ),
                                       ),
-                                      Container(
-                                        padding: const EdgeInsets.all(8),
-                                        decoration: BoxDecoration(
-                                          color: isSubmitted
-                                              ? Colors.grey.shade100
-                                              : Colors.blue.shade50,
-                                          shape: BoxShape.circle,
+                                      if (isSubmitted)
+                                        Container(
+                                          padding: const EdgeInsets.all(8),
+                                          decoration: BoxDecoration(
+                                            color: Colors.grey.shade100,
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: const Icon(
+                                            Icons.lock_outline,
+                                            color: Colors.grey,
+                                            size: 18,
+                                          ),
+                                        )
+                                      else ...[
+                                        Container(
+                                          padding: const EdgeInsets.all(8),
+                                          decoration: BoxDecoration(
+                                            color: Colors.blue.shade50,
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: const Icon(
+                                            Icons.edit_outlined,
+                                            color: Colors.blueAccent,
+                                            size: 18,
+                                          ),
                                         ),
-                                        child: Icon(
-                                          isSubmitted
-                                              ? Icons.lock_outline
-                                              : Icons.edit_outlined,
-                                          color: isSubmitted
-                                              ? Colors.grey
-                                              : Colors.blueAccent,
-                                          size: 18,
+                                        const SizedBox(width: 8),
+                                        InkWell(
+                                          borderRadius:
+                                              BorderRadius.circular(20),
+                                          onTap: isDeletingThis
+                                              ? null
+                                              : () =>
+                                                  _confirmAndDeleteReport(r),
+                                          child: Container(
+                                            padding: const EdgeInsets.all(8),
+                                            decoration: BoxDecoration(
+                                              color: Colors.red.shade50,
+                                              shape: BoxShape.circle,
+                                            ),
+                                            child: isDeletingThis
+                                                ? SizedBox(
+                                                    width: 18,
+                                                    height: 18,
+                                                    child:
+                                                        CircularProgressIndicator(
+                                                      strokeWidth: 2,
+                                                      color:
+                                                          Colors.red.shade600,
+                                                    ),
+                                                  )
+                                                : Icon(
+                                                    Icons
+                                                        .delete_outline_rounded,
+                                                    color: Colors.red.shade600,
+                                                    size: 18,
+                                                  ),
+                                          ),
                                         ),
-                                      ),
+                                      ],
                                     ],
                                   ),
 

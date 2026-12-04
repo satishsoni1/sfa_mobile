@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import '../../providers/report_provider.dart';
 import '../../data/models/visit_report.dart';
 import 'report_finalize_screen.dart';
+import 'widgets/joint_work_search_sheet.dart';
 
 class ReportingScreen extends StatefulWidget {
   final String doctorId; // REQUIRED: Unique ID
@@ -15,6 +16,7 @@ class ReportingScreen extends StatefulWidget {
   final String doctorSpeciality; // Doctor's specialization
   final VisitReport? existingReport;
   final bool isPlanned;
+  final int? employeeId;
 
   const ReportingScreen({
     required this.doctorId,
@@ -22,6 +24,7 @@ class ReportingScreen extends StatefulWidget {
     this.doctorSpeciality = '',
     this.existingReport,
     this.isPlanned = false,
+    this.employeeId,
     super.key,
   });
 
@@ -95,7 +98,7 @@ class _ReportingScreenState extends State<ReportingScreen> {
 
     try {
       await Future.wait([
-        provider.fetchProducts(),
+        provider.fetchProducts(employeeId: widget.employeeId),
         provider.fetchJointWorkList(),
       ]);
 
@@ -291,8 +294,9 @@ class _ReportingScreenState extends State<ReportingScreen> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (context) => _JointWorkSearchSheet(
+      builder: (context) => JointWorkSearchSheet(
         colleagues: _uiColleagues,
+        highlightSubordinateId: widget.employeeId,
         onApply: () {
           // Rebuild parent to update the count
           setState(() {});
@@ -976,172 +980,6 @@ class _ProductRowItemState extends State<ProductRowItem> {
           hintText: "-",
         ),
         onChanged: onChanged,
-      ),
-    );
-  }
-}
-
-// =========================================================================
-// CUSTOM JOINT WORK SEARCH BOTTOM SHEET
-// =========================================================================
-
-class _JointWorkSearchSheet extends StatefulWidget {
-  final List<Map<String, dynamic>> colleagues;
-  final VoidCallback onApply;
-
-  const _JointWorkSearchSheet({
-    required this.colleagues,
-    required this.onApply,
-  });
-
-  @override
-  State<_JointWorkSearchSheet> createState() => _JointWorkSearchSheetState();
-}
-
-class _JointWorkSearchSheetState extends State<_JointWorkSearchSheet> {
-  String _searchQuery = "";
-  late List<Map<String, dynamic>> _filteredList;
-
-  @override
-  void initState() {
-    super.initState();
-    _filteredList = widget.colleagues;
-  }
-
-  void _filter(String query) {
-    setState(() {
-      _searchQuery = query;
-      _filteredList = widget.colleagues.where((c) {
-        final name = c['name']?.toString().toLowerCase() ?? '';
-        return name.contains(query.toLowerCase());
-      }).toList();
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: MediaQuery.of(context).size.height * 0.75,
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      child: Column(
-        children: [
-          // Header & Search
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              border: Border(bottom: BorderSide(color: Colors.grey.shade200)),
-            ),
-            child: Column(
-              children: [
-                Container(
-                  height: 4,
-                  width: 40,
-                  decoration: BoxDecoration(
-                    color: Colors.grey.shade300,
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      "Select Joint Work",
-                      style: GoogleFonts.poppins(
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: () {
-                        widget.onApply();
-                        Navigator.pop(context);
-                      },
-                      child: Text(
-                        "Done",
-                        style: GoogleFonts.poppins(
-                          fontWeight: FontWeight.bold,
-                          color: const Color(0xFF4A148C),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  onChanged: _filter,
-                  decoration: InputDecoration(
-                    hintText: "Search colleagues...",
-                    prefixIcon: const Icon(
-                      Icons.search,
-                      color: Color(0xFF4A148C),
-                    ),
-                    filled: true,
-                    fillColor: Colors.grey.shade50,
-                    contentPadding: const EdgeInsets.symmetric(vertical: 0),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12),
-                      borderSide: BorderSide.none,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-
-          // List View
-          Expanded(
-            child: _filteredList.isEmpty
-                ? Center(
-                    child: Text(
-                      "No colleagues found",
-                      style: GoogleFonts.poppins(color: Colors.grey),
-                    ),
-                  )
-                : ListView.builder(
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    itemCount: _filteredList.length,
-                    itemBuilder: (context, index) {
-                      var person = _filteredList[index];
-                      bool isSelected = person['isSelected'];
-
-                      return CheckboxListTile(
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 20,
-                          vertical: 0,
-                        ),
-                        activeColor: const Color(0xFF4A148C),
-                        title: Text(
-                          person['name'],
-                          style: GoogleFonts.poppins(
-                            fontWeight: isSelected
-                                ? FontWeight.bold
-                                : FontWeight.w500,
-                          ),
-                        ),
-                        subtitle: person['role'] != null
-                            ? Text(
-                                person['role'],
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: Colors.grey.shade600,
-                                ),
-                              )
-                            : null,
-                        value: isSelected,
-                        onChanged: (bool? val) {
-                          setState(() {
-                            person['isSelected'] = val ?? false;
-                          });
-                        },
-                      );
-                    },
-                  ),
-          ),
-        ],
       ),
     );
   }

@@ -73,7 +73,7 @@ class _TeamTerritoryScreenState extends State<TeamTerritoryScreen> {
   // --- LOGIC: TERRITORY DOCTORS & CHEMISTS ---
 
   int? _parseSubordinateId(dynamic mr) {
-    final rawId = mr?['id'];
+    final rawId = mr?['id'] ?? mr?['employee_id'];
     if (rawId is int) return rawId;
     return int.tryParse(rawId?.toString() ?? '');
   }
@@ -174,9 +174,9 @@ class _TeamTerritoryScreenState extends State<TeamTerritoryScreen> {
           // 1. TOP PANEL: NEW SLEEK SUBORDINATE SELECTOR
           _buildSubordinateSelector(),
 
-          // 2. DOCTORS / CHEMISTS SWITCHER & SEARCH BAR (Visible only when MR is selected)
+          // 2. SEARCH BAR (Doctors / Chemists switcher commented so Chemist list is hidden)
           if (_selectedMr != null && !_isLoading) ...[
-            _buildTerritoryTabSwitcher(),
+            // _buildTerritoryTabSwitcher(),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
               child: Container(
@@ -195,9 +195,11 @@ class _TeamTerritoryScreenState extends State<TeamTerritoryScreen> {
                   controller: _searchController,
                   onChanged: _filterTerritory,
                   decoration: InputDecoration(
-                    hintText: _selectedTabIndex == 0
-                        ? "Search doctor by name or area..."
-                        : "Search chemist by name or area...",
+                    hintText:
+                        // _selectedTabIndex == 0
+                        //     ? "Search doctor by name or area..."
+                        //     : "Search chemist by name or area...",
+                        "Search doctor by name or area...",
                     hintStyle: GoogleFonts.poppins(
                       color: Colors.grey.shade400,
                       fontSize: 13,
@@ -225,7 +227,7 @@ class _TeamTerritoryScreenState extends State<TeamTerritoryScreen> {
             ),
           ],
 
-          // 3. MAIN CONTENT (DOCTOR / CHEMIST LIST)
+          // 3. MAIN CONTENT (DOCTOR LIST; Chemist list commented out as requested)
           Expanded(
             child: _isLoading
                 ? const Center(
@@ -236,8 +238,9 @@ class _TeamTerritoryScreenState extends State<TeamTerritoryScreen> {
                     "Tap above to select a subordinate",
                     Icons.groups,
                   )
-                : _selectedTabIndex == 0
-                ? (_filteredDoctors.isEmpty
+                // : _selectedTabIndex == 0
+                // ? (
+                : _filteredDoctors.isEmpty
                     ? _buildEmptyState(
                         "No doctors found in this territory",
                         Icons.person_off,
@@ -252,23 +255,24 @@ class _TeamTerritoryScreenState extends State<TeamTerritoryScreen> {
                           );
                           return _buildDetailedDoctorCard(doc, isReported);
                         },
-                      ))
-                : (_filteredChemists.isEmpty
-                    ? _buildEmptyState(
-                        "No chemists found in this territory",
-                        Icons.storefront_outlined,
-                      )
-                    : ListView.builder(
-                        padding: const EdgeInsets.all(16),
-                        itemCount: _filteredChemists.length,
-                        itemBuilder: (context, index) {
-                          final chemist = _filteredChemists[index];
-                          final isReported = reportProvider.chemistReports.any(
-                            (r) => r.chemistId == chemist.id.toString(),
-                          );
-                          return _buildDetailedChemistCard(chemist, isReported);
-                        },
-                      )),
+                      ),
+                // )
+                // : (_filteredChemists.isEmpty
+                //     ? _buildEmptyState(
+                //         "No chemists found in this territory",
+                //         Icons.storefront_outlined,
+                //       )
+                //     : ListView.builder(
+                //         padding: const EdgeInsets.all(16),
+                //         itemCount: _filteredChemists.length,
+                //         itemBuilder: (context, index) {
+                //           final chemist = _filteredChemists[index];
+                //           final isReported = reportProvider.chemistReports.any(
+                //             (r) => r.chemistId == chemist.id.toString(),
+                //           );
+                //           return _buildDetailedChemistCard(chemist, isReported);
+                //         },
+                //       )),
           ),
         ],
       ),
@@ -492,6 +496,7 @@ class _TeamTerritoryScreenState extends State<TeamTerritoryScreen> {
               doctorId: doc.id.toString(),
               doctorName: doc.name,
               doctorSpeciality: doc.specialization,
+              employeeId: _parseSubordinateId(_selectedMr),
             ),
           ),
         ).then((_) {
@@ -557,6 +562,7 @@ class _TeamTerritoryScreenState extends State<TeamTerritoryScreen> {
             builder: (_) => ChemistReportingScreen(
               chemistId: chemist.id.toString(),
               chemistName: chemist.name,
+              employeeId: _parseSubordinateId(_selectedMr),
             ),
           ),
         ).then((_) {

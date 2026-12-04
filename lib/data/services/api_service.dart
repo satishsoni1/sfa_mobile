@@ -364,10 +364,15 @@ class ApiService {
     }
   }
 
-  Future<List<dynamic>> getProducts() async {
+  Future<List<dynamic>> getProducts({int? employeeId}) async {
     try {
+      final uri = employeeId != null
+          ? Uri.parse('$baseUrl/app/products').replace(
+              queryParameters: {'employee_id': employeeId.toString()},
+            )
+          : Uri.parse('$baseUrl/app/products');
       final response = await http.get(
-        Uri.parse('$baseUrl/app/products'),
+        uri,
         headers: await _getHeaders(),
       );
 
@@ -487,6 +492,31 @@ class ApiService {
       body: jsonEncode(data),
     );
     if (response.statusCode != 200) throw Exception("Update failed");
+  }
+
+  Future<void> deleteVisit({
+    required String doctorId,
+    required String visitDate,
+  }) async {
+    final uri = Uri.parse('$baseUrl/app/new/visits').replace(
+      queryParameters: {
+        'doctor_id': doctorId,
+        'visit_date': visitDate,
+      },
+    );
+    final int? parsedDoctorId = int.tryParse(doctorId.trim());
+    final response = await http.delete(
+      uri,
+      headers: await _getHeaders(),
+      body: jsonEncode({
+        'doctor_id': parsedDoctorId ?? doctorId,
+        'visit_date': visitDate,
+      }),
+    );
+
+    if (response.statusCode != 200 && response.statusCode != 204) {
+      throw Exception(_errorMessageFromBody(response.body));
+    }
   }
 
   // --- SPECIALITIES ---
@@ -971,6 +1001,230 @@ class ApiService {
       }
     }
     return <Map<String, dynamic>>[];
+  }
+
+  /// 1. GET /api/dcr/summary?employee_id={employeeId}
+  Future<Map<String, dynamic>> fetchDcrSummary({required int employeeId}) async {
+    final token = await getToken();
+    final uri = Uri.parse('$baseUrl/dcr/summary?employee_id=$employeeId');
+    final response = await http.get(
+      uri,
+      headers: {
+        'Authorization': 'Bearer $token',
+        'Accept': 'application/json',
+      },
+    );
+    if (response.statusCode != 200) {
+      throw Exception('Failed to load dashboard summary (${response.statusCode})');
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is Map<String, dynamic>) {
+      return decoded;
+    }
+    return <String, dynamic>{};
+  }
+
+  /// 2. GET /api/dcr/requests/by-category
+  Future<Map<String, dynamic>> fetchDcrRequestsByCategory({
+    required int employeeId,
+    required String category,
+    int page = 1,
+    int perPage = 20,
+  }) async {
+    final token = await getToken();
+    final uri = Uri.parse('$baseUrl/dcr/requests/by-category').replace(
+      queryParameters: {
+        'employee_id': employeeId.toString(),
+        'category': category,
+        'page': page.toString(),
+        'per_page': perPage.toString(),
+      },
+    );
+    final response = await http.get(
+      uri,
+      headers: {
+        'Authorization': 'Bearer $token',
+        'Accept': 'application/json',
+      },
+    );
+    if (response.statusCode != 200) {
+      throw Exception('Failed to load $category approvals (${response.statusCode})');
+    }
+    final decoded = jsonDecode(response.body);
+    final data = (decoded is Map && decoded['data'] is Map)
+        ? Map<String, dynamic>.from(decoded['data'] as Map)
+        : (decoded is Map
+            ? Map<String, dynamic>.from(decoded)
+            : <String, dynamic>{});
+
+    final rawRequests = data['requests'];
+    final requests = (rawRequests is List)
+        ? rawRequests
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList()
+        : <Map<String, dynamic>>[];
+
+    final pagination = data['pagination'] is Map
+        ? Map<String, dynamic>.from(data['pagination'] as Map)
+        : <String, dynamic>{
+            'current_page': page,
+            'per_page': perPage,
+            'total': requests.length,
+            'last_page': page,
+          };
+
+    return {
+      'category': data['category']?.toString() ?? category,
+      'requests': requests,
+      'pagination': pagination,
+    };
+  }
+
+  /// 3a. GET /api/notifications/unread-count
+  Future<int> fetchUnreadNotificationCount() async {
+    final token = await getToken();
+    final uri = Uri.parse('$baseUrl/notifications/unread-count');
+    final response = await http.get(
+      uri,
+      headers: {
+        'Authorization': 'Bearer $token',
+        'Accept': 'application/json',
+      },
+    );
+    if (response.statusCode != 200) {
+      throw Exception('Failed to fetch unread count (${response.statusCode})');
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is Map) {
+      final data = decoded['data'];
+      final rawCount = (data is Map ? data['unread_notification_count'] : null) ??
+          decoded['unread_notification_count'];
+      return int.tryParse(rawCount?.toString() ?? '') ?? 0;
+    }
+    return 0;
+  }
+
+  /// 3b. GET /api/notifications?page={page}
+  Future<Map<String, dynamic>> fetchNotifications({int page = 1}) async {
+    final token = await getToken();
+    final uri = Uri.parse('$baseUrl/notifications').replace(
+      queryParameters: {'page': page.toString()},
+    );
+    final response = await http.get(
+      uri,
+      headers: {
+        'Authorization': 'Bearer $token',
+        'Accept': 'application/json',
+      },
+    );
+    if (response.statusCode != 200) {
+      throw Exception('Failed to load notifications (${response.statusCode})');
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map) {
+      return {
+        'notifications': <Map<String, dynamic>>[],
+        'current_page': page,
+        'last_page': page,
+        'unread_notification_count': null,
+      };
+    }
+
+    final root = Map<String, dynamic>.from(decoded);
+    final dynamic rawData = root['data'];
+    List<dynamic> rawList = const [];
+    Map<String, dynamic> paginationSource = root;
+
+    if (rawData is List) {
+      rawList = rawData;
+      if (root['meta'] is Map) {
+        paginationSource = Map<String, dynamic>.from(root['meta'] as Map);
+      } else if (root['pagination'] is Map) {
+        paginationSource = Map<String, dynamic>.from(root['pagination'] as Map);
+      }
+    } else if (rawData is Map) {
+      final dataMap = Map<String, dynamic>.from(rawData);
+      if (dataMap['notifications'] is List) {
+        rawList = dataMap['notifications'] as List;
+      } else if (dataMap['data'] is List) {
+        rawList = dataMap['data'] as List;
+      } else if (dataMap['items'] is List) {
+        rawList = dataMap['items'] as List;
+      }
+
+      if (dataMap['pagination'] is Map) {
+        paginationSource = Map<String, dynamic>.from(dataMap['pagination'] as Map);
+      } else if (dataMap['meta'] is Map) {
+        paginationSource = Map<String, dynamic>.from(dataMap['meta'] as Map);
+      } else {
+        paginationSource = dataMap;
+      }
+    } else if (root['notifications'] is List) {
+      rawList = root['notifications'] as List;
+    }
+
+    final notifications = rawList
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+
+    final int currentPage =
+        int.tryParse(paginationSource['current_page']?.toString() ?? '') ?? page;
+    final int lastPage =
+        int.tryParse(paginationSource['last_page']?.toString() ?? '') ?? currentPage;
+    final dynamic rawUnread =
+        (rawData is Map ? rawData['unread_notification_count'] : null) ??
+            root['unread_notification_count'];
+    final int? unreadCount =
+        rawUnread != null ? int.tryParse(rawUnread.toString()) : null;
+
+    return {
+      'notifications': notifications,
+      'current_page': currentPage,
+      'last_page': lastPage,
+      'unread_notification_count': unreadCount,
+    };
+  }
+
+  /// 3c. POST /api/notifications/{recipientId}/read
+  Future<Map<String, dynamic>> markNotificationRead(int recipientId) async {
+    final token = await getToken();
+    final uri = Uri.parse('$baseUrl/notifications/$recipientId/read');
+    final response = await http.post(
+      uri,
+      headers: {
+        'Authorization': 'Bearer $token',
+        'Accept': 'application/json',
+      },
+    );
+    if (response.statusCode != 200) {
+      throw Exception('Failed to mark notification read (${response.statusCode})');
+    }
+    final decoded = jsonDecode(response.body);
+    return decoded is Map
+        ? Map<String, dynamic>.from(decoded)
+        : <String, dynamic>{};
+  }
+
+  /// 3d. POST /api/notifications/read-all
+  Future<Map<String, dynamic>> markAllNotificationsRead() async {
+    final token = await getToken();
+    final uri = Uri.parse('$baseUrl/notifications/read-all');
+    final response = await http.post(
+      uri,
+      headers: {
+        'Authorization': 'Bearer $token',
+        'Accept': 'application/json',
+      },
+    );
+    if (response.statusCode != 200) {
+      throw Exception('Failed to mark all notifications read (${response.statusCode})');
+    }
+    final decoded = jsonDecode(response.body);
+    return decoded is Map
+        ? Map<String, dynamic>.from(decoded)
+        : <String, dynamic>{};
   }
 
   // 3. Get Leave History List

@@ -240,17 +240,26 @@ class ReportProvider with ChangeNotifier {
   }
 
   List<Product> _masterProductList = [];
+  int? _loadedProductsEmployeeId;
+  bool _hasLoadedProducts = false;
 
   List<Product> get masterProducts => _masterProductList;
 
   // FETCH ACTION
-  Future<void> fetchProducts() async {
-    if (_masterProductList.isNotEmpty)
-      return; // Cache: Don't fetch if already loaded
+  Future<void> fetchProducts({int? employeeId}) async {
+    if (_hasLoadedProducts &&
+        _masterProductList.isNotEmpty &&
+        _loadedProductsEmployeeId == employeeId) {
+      return; // Cache: Don't fetch if already loaded for this employee
+    }
 
     try {
-      final List<dynamic> data = await _apiService.getProducts();
+      final List<dynamic> data = await _apiService.getProducts(
+        employeeId: employeeId,
+      );
       _masterProductList = data.map((json) => Product.fromJson(json)).toList();
+      _loadedProductsEmployeeId = employeeId;
+      _hasLoadedProducts = true;
       notifyListeners();
     } catch (e) {
       print("Error fetching products: $e");
@@ -294,6 +303,34 @@ class ReportProvider with ChangeNotifier {
     } catch (e) {
       throw Exception("Failed to update report.");
     }
+  }
+
+  Future<void> deleteReport({
+    required VisitReport report,
+    required DateTime date,
+  }) async {
+    if (_isDaySubmitted) {
+      throw Exception("Cannot delete. Day is already submitted.");
+    }
+    final doctorId = report.doctorId.trim();
+    if (doctorId.isEmpty) {
+      throw Exception("Doctor ID is missing for this report.");
+    }
+
+    final visitDate = DateFormat('yyyy-MM-dd').format(date);
+    await _apiService.deleteVisit(
+      doctorId: doctorId,
+      visitDate: visitDate,
+    );
+
+    _dailyReports.removeWhere(
+      (r) =>
+          (report.id != null && report.id!.isNotEmpty && r.id == report.id) ||
+          r.doctorId.trim() == doctorId,
+    );
+    notifyListeners();
+
+    await fetchReportsByDate(date);
   }
 
   List<String> _specialities = [];

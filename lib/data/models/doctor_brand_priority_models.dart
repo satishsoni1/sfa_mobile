@@ -196,7 +196,7 @@ class MclDoctorPriority {
       priorities: parsedPriorities,
       priorityCount: _parseInt(json['priority_count']) ?? parsedPriorities.length,
       approvalStatus: json['approval_status']?.toString(),
-      rejectionReason: json['rejection_reason']?.toString(),
+      rejectionReason: null,
     );
   }
 }
@@ -210,6 +210,10 @@ class PrioritySummary {
   final int draftDoctors;
   final int unmappedDoctors;
   final int minRequiredBrands;
+  final String? approvalStatus;
+  final String? rejectionReason;
+  final String? submittedAt;
+  final String? approvedAt;
 
   PrioritySummary({
     this.totalMclDoctors = 0,
@@ -220,9 +224,30 @@ class PrioritySummary {
     this.draftDoctors = 0,
     this.unmappedDoctors = 0,
     this.minRequiredBrands = 8,
+    this.approvalStatus,
+    this.rejectionReason,
+    this.submittedAt,
+    this.approvedAt,
   });
 
+  bool get isApproved => approvalStatus == 'approved';
+  bool get isPending => approvalStatus == 'pending';
+  bool get isRejected => approvalStatus == 'rejected';
+  bool get isDraft => approvalStatus == 'draft';
+
   factory PrioritySummary.fromJson(Map<String, dynamic> json) {
+    final rawStatus = json['approval_status']?.toString().trim().toLowerCase();
+    final normalizedStatus = (rawStatus == null || rawStatus.isEmpty)
+        ? null
+        : (rawStatus == 'submitted' ? 'pending' : rawStatus);
+
+    final rawReason = json['rejection_reason']?.toString().trim();
+    final parsedReason = (rawReason == null ||
+            rawReason.isEmpty ||
+            rawReason.toLowerCase() == 'null')
+        ? null
+        : rawReason;
+
     return PrioritySummary(
       totalMclDoctors: _parseInt(json['total_mcl_doctors']) ?? 0,
       prioritizedDoctors: _parseInt(json['prioritized_doctors']) ?? 0,
@@ -232,6 +257,10 @@ class PrioritySummary {
       draftDoctors: _parseInt(json['draft_doctors']) ?? 0,
       unmappedDoctors: _parseInt(json['unmapped_doctors']) ?? 0,
       minRequiredBrands: _parseInt(json['min_required_brands']) ?? 8,
+      approvalStatus: normalizedStatus,
+      rejectionReason: parsedReason,
+      submittedAt: json['submitted_at']?.toString(),
+      approvedAt: json['approved_at']?.toString(),
     );
   }
 }

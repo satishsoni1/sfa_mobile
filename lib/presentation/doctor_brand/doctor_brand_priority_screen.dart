@@ -490,82 +490,99 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
     final subName = _selectedSubordinate?['name'] ??
         _selectedSubordinate?['full_name'] ??
         'this employee';
-    final reasonCtrl = TextEditingController();
+    String reasonText = '';
+    String? inlineError;
 
-    final confirm = await showDialog<bool>(
+    final submittedReason = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: [
-            const Icon(Icons.cancel_rounded, color: Colors.red),
-            const SizedBox(width: 10),
-            Text('Reject Priorities',
-                style: GoogleFonts.poppins(fontWeight: FontWeight.w600, fontSize: 16)),
-          ],
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Provide a reason for rejecting priorities for $subName:',
-              style: GoogleFonts.poppins(fontSize: 13, height: 1.5),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: reasonCtrl,
-              maxLines: 3,
-              style: GoogleFonts.poppins(fontSize: 13),
-              decoration: InputDecoration(
-                hintText: 'Enter reason for rejection...',
-                hintStyle: GoogleFonts.poppins(fontSize: 12, color: Colors.grey),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: const BorderSide(color: Colors.red, width: 1.5),
+      builder: (ctx) => StatefulBuilder(
+        builder: (dialogCtx, setDialogState) => AlertDialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          titlePadding: const EdgeInsets.fromLTRB(20, 14, 8, 0),
+          title: Row(
+            children: [
+              const Icon(Icons.report_gmailerrorred_rounded, color: Colors.red),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Reject Priorities',
+                  style: GoogleFonts.poppins(fontWeight: FontWeight.w600, fontSize: 16),
                 ),
               ),
+              IconButton(
+                icon: const Icon(Icons.close_rounded, color: Colors.grey),
+                tooltip: 'Close',
+                onPressed: () => Navigator.pop(ctx, null),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Provide a reason for rejecting priorities for $subName:',
+                style: GoogleFonts.poppins(fontSize: 13, height: 1.5),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                maxLines: 3,
+                autofocus: true,
+                style: GoogleFonts.poppins(fontSize: 13),
+                onChanged: (val) {
+                  reasonText = val;
+                  if (inlineError != null && val.trim().isNotEmpty) {
+                    setDialogState(() => inlineError = null);
+                  }
+                },
+                decoration: InputDecoration(
+                  hintText: 'Enter reason for rejection...',
+                  hintStyle: GoogleFonts.poppins(fontSize: 12, color: Colors.grey),
+                  errorText: inlineError,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: const BorderSide(color: Colors.red, width: 1.5),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, null),
+              child: Text('Cancel', style: GoogleFonts.poppins(color: Colors.grey.shade700)),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.red,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              ),
+              onPressed: () {
+                final trimmed = reasonText.trim();
+                if (trimmed.isEmpty) {
+                  setDialogState(
+                    () => inlineError = 'Please enter a rejection reason.',
+                  );
+                  return;
+                }
+                Navigator.pop(ctx, trimmed);
+              },
+              child: Text('Reject',
+                  style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.w600)),
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text('Cancel', style: GoogleFonts.poppins(color: Colors.grey.shade700)),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: Colors.red,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-            ),
-            onPressed: () {
-              if (reasonCtrl.text.trim().isEmpty) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content:
-                        Text('Please enter a rejection reason.', style: GoogleFonts.poppins()),
-                    backgroundColor: Colors.orange.shade800,
-                  ),
-                );
-                return;
-              }
-              Navigator.pop(ctx, true);
-            },
-            child: Text('Reject',
-                style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.w600)),
-          ),
-        ],
       ),
     );
 
-    if (confirm != true) return;
+    if (submittedReason == null || submittedReason.isEmpty) return;
 
     setState(() => _isSubmitting = true);
     try {
       final res = await ApiService().rejectDoctorBrandPriority(
         _selectedSubId!,
-        reason: reasonCtrl.text.trim(),
+        reason: submittedReason,
       );
       final msg = res['message']?.toString() ?? 'Brand priorities rejected.';
       if (mounted) {
@@ -767,15 +784,141 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
     );
   }
 
+  String? _resolveListStatus(
+    PrioritySummary? summary,
+    List<MclDoctorPriority> doctors,
+  ) {
+    final status = summary?.approvalStatus;
+    if (status == 'pending' ||
+        status == 'approved' ||
+        status == 'rejected' ||
+        status == 'draft') {
+      return status;
+    }
+    if (summary != null && summary.totalMclDoctors > 0) {
+      if (summary.approvedDoctors >= summary.totalMclDoctors) return 'approved';
+      if (summary.pendingDoctors > 0) return 'pending';
+      if (summary.rejectedDoctors > 0) return 'rejected';
+    }
+    if (doctors.any((d) => d.isPending)) return 'pending';
+    if (doctors.isNotEmpty && doctors.every((d) => d.isApproved)) {
+      return 'approved';
+    }
+    if (doctors.any((d) => d.isRejected)) return 'rejected';
+    return null;
+  }
+
+  Widget? _buildListStatusBanner({
+    required PrioritySummary? summary,
+    required List<MclDoctorPriority> doctors,
+    required bool isTeam,
+  }) {
+    final status = _resolveListStatus(summary, doctors);
+    if (status == null || status == 'draft') {
+      if (!isTeam) return null;
+      return _statusBannerBox(
+        icon: Icons.info_outline_rounded,
+        color: Colors.orange,
+        title: 'Not Submitted',
+        subtitle:
+            'This team member has not submitted doctor brand priorities for approval yet.',
+      );
+    }
+
+    switch (status) {
+      case 'approved':
+        return _statusBannerBox(
+          icon: Icons.verified_rounded,
+          color: Colors.green,
+          title: isTeam ? 'List Approved' : 'List Approved!',
+          subtitle: isTeam
+              ? 'This doctor brand priority list has been approved.'
+              : 'Your doctor brand priority list has been approved by your manager.',
+        );
+      case 'pending':
+        return _statusBannerBox(
+          icon: Icons.hourglass_empty_rounded,
+          color: Colors.blue,
+          title: 'Pending Approval',
+          subtitle: isTeam
+              ? 'List submitted and awaiting your review.'
+              : 'Your doctor brand priorities are submitted and awaiting manager review.',
+        );
+      case 'rejected':
+        final reason = summary?.rejectionReason;
+        return _statusBannerBox(
+          icon: Icons.cancel_rounded,
+          color: Colors.red,
+          title: isTeam ? 'Previously Rejected' : 'List Rejected',
+          subtitle: (reason != null && reason.isNotEmpty)
+              ? 'Reason: $reason'
+              : (isTeam
+                  ? 'This doctor brand priority list was rejected.'
+                  : 'Please update your priorities and re-submit.'),
+        );
+      default:
+        return null;
+    }
+  }
+
+  Widget _statusBannerBox({
+    required IconData icon,
+    required MaterialColor color,
+    required String title,
+    required String subtitle,
+  }) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: color.shade50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color.shade300),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(icon, color: color.shade600, size: 22),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: GoogleFonts.poppins(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: color.shade800,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: GoogleFonts.poppins(
+                    fontSize: 11.5,
+                    color: color.shade700,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget? _buildBottomBar() {
     final isTeam = _tabController != null && _tabController!.index == 1;
 
     if (isTeam) {
       if (_isLoadingTeam || _teamDoctors.isEmpty) return null;
-      final pendingCount =
-          _teamSummary?.pendingDoctors ?? _teamDoctors.where((d) => d.isPending).length;
+      final teamStatus = _resolveListStatus(_teamSummary, _teamDoctors);
 
-      if (pendingCount > 0 || _teamDoctors.any((d) => d.isPrioritized && !d.isApproved)) {
+      if (teamStatus == 'pending') {
         return _BottomActionBar(
           child: Row(
             children: [
@@ -836,15 +979,12 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
     // "My Doctors" submit button
     if (_isLoadingMy || _myDoctors.isEmpty) return null;
     final summary = _mySummary;
+    final myStatus = _resolveListStatus(summary, _myDoctors);
     final allPrioritized = summary != null &&
         summary.totalMclDoctors > 0 &&
         summary.prioritizedDoctors >= summary.totalMclDoctors;
-    final hasPending = summary != null && summary.pendingDoctors > 0;
-    final allApproved = summary != null &&
-        summary.totalMclDoctors > 0 &&
-        summary.approvedDoctors >= summary.totalMclDoctors;
 
-    if (allApproved) {
+    if (myStatus == 'approved') {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         color: Colors.green.shade50,
@@ -870,7 +1010,7 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
       );
     }
 
-    if (hasPending) {
+    if (myStatus == 'pending') {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         color: Colors.blue.shade50,
@@ -920,7 +1060,9 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
                 ),
           label: Text(
             allPrioritized
-                ? 'Submit All (${summary?.totalMclDoctors}) for Approval'
+                ? (myStatus == 'rejected'
+                    ? 'Re-submit All (${summary?.totalMclDoctors}) for Approval'
+                    : 'Submit All (${summary?.totalMclDoctors}) for Approval')
                 : 'Prioritise All Doctors First (${summary?.prioritizedDoctors ?? 0}/${summary?.totalMclDoctors ?? 0})',
             style: GoogleFonts.poppins(
               fontWeight: FontWeight.w600,
@@ -987,6 +1129,8 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
     final error = isTeam ? _teamError : _myError;
     final availableBrands = isTeam ? _teamBrands : _myBrands;
     final minRequired = isTeam ? _teamMinRequiredBrands : _myMinRequiredBrands;
+    final allDocs = isTeam ? _teamDoctors : _myDoctors;
+    final summary = isTeam ? _teamSummary : _mySummary;
     final filteredDocs = _getFilteredDoctors(isTeam: isTeam);
     final int? focusedDoctorId = isTeam ? _teamFocusedDoctorId : _myFocusedDoctorId;
     final int? lastSavedDoctorId = isTeam ? _teamLastSavedDoctorId : _myLastSavedDoctorId;
@@ -994,6 +1138,14 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
     final int targetIndex = focusedDoctorId != null
         ? filteredDocs.indexWhere((d) => d.doctorId == focusedDoctorId)
         : -1;
+    final Widget? statusBanner = (!isLoading && error == null && allDocs.isNotEmpty)
+        ? _buildListStatusBanner(
+            summary: summary,
+            doctors: allDocs,
+            isTeam: isTeam,
+          )
+        : null;
+    final int headerOffset = statusBanner != null ? 1 : 0;
 
     if (isTeam && _subordinates.isEmpty) {
       return Center(
@@ -1020,7 +1172,16 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
               : error != null
                   ? _buildErrorView(error, isTeam: isTeam)
                   : filteredDocs.isEmpty
-                      ? _buildEmptyView()
+                      ? (statusBanner != null
+                          ? ListView(
+                              padding: const EdgeInsets.fromLTRB(14, 10, 14, 24),
+                              children: [
+                                statusBanner,
+                                const SizedBox(height: 36),
+                                _buildEmptyView(),
+                              ],
+                            )
+                          : _buildEmptyView())
                       : RefreshIndicator(
                           color: _purple,
                           onRefresh: () async {
@@ -1044,16 +1205,23 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
                                   'dr_priority_list_${isTeam ? 'team' : 'my'}',
                                 ),
                                 padding: const EdgeInsets.fromLTRB(14, 10, 14, 90),
-                                itemCount: filteredDocs.length,
+                                itemCount: filteredDocs.length + headerOffset,
                                 itemBuilder: (ctx, idx) {
-                                  final doc = filteredDocs[idx];
+                                  if (statusBanner != null && idx == 0) {
+                                    return Padding(
+                                      padding: const EdgeInsets.only(bottom: 10),
+                                      child: statusBanner,
+                                    );
+                                  }
+                                  final docIdx = idx - headerOffset;
+                                  final doc = filteredDocs[docIdx];
                                   return Padding(
                                     key: ValueKey(
-                                      'doc_row_${isTeam ? 'team' : 'my'}_${doc.doctorId}_$idx',
+                                      'doc_row_${isTeam ? 'team' : 'my'}_${doc.doctorId}_$docIdx',
                                     ),
                                     padding: const EdgeInsets.only(bottom: 10),
                                     child: _buildDoctorCard(
-                                      cardKey: idx == targetIndex ? targetKey : null,
+                                      cardKey: docIdx == targetIndex ? targetKey : null,
                                       doctor: doc,
                                       availableBrands: availableBrands,
                                       minRequiredBrands: minRequired,
@@ -1232,7 +1400,8 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
     required bool isTeam,
     bool isRecentlySaved = false,
   }) {
-    final isEditable = !isTeam && !doctor.isApproved;
+    final isEditable =
+        !isTeam && !doctor.isApproved && !(_mySummary?.isApproved ?? false);
     final cleanCoreName = doctor.cleanNameWithoutPrefix;
     final displayName = doctor.formattedDoctorName;
     final initial =
@@ -1584,41 +1753,6 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
                       ],
                     ),
                   ),
-
-                // ─── Rejection reason banner ─────────────────────────
-                if (doctor.isRejected &&
-                    doctor.rejectionReason != null &&
-                    doctor.rejectionReason!.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  Container(
-                    width: double.infinity,
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                    decoration: BoxDecoration(
-                      color: Colors.red.shade50,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: Colors.red.shade200),
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Icon(Icons.cancel_rounded,
-                            size: 15, color: Colors.red.shade700),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: Text(
-                            'Rejection: ${doctor.rejectionReason!}',
-                            style: GoogleFonts.poppins(
-                              fontSize: 11,
-                              color: Colors.red.shade900,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
 
                 // ─── Bottom action hint ──────────────────────────────
                 const SizedBox(height: 10),
