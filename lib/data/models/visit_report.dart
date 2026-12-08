@@ -12,6 +12,7 @@ class VisitReport {
   final List<ProductEntry> products;
   final int businessValuePts;
   final bool isSubmitted;
+  final int? typeId;
 
   // New fields for history API response (they come as JSON strings)
   final List<dynamic> rawJointWork;
@@ -32,6 +33,7 @@ class VisitReport {
     this.products       = const [],
     this.businessValuePts = 0,
     this.isSubmitted    = false,
+    this.typeId,
     this.rawJointWork = const [],
     this.rawBrandDetails = const [],
     this.rawSamples = const [],
@@ -67,6 +69,9 @@ class VisitReport {
       businessValuePts: double.tryParse(json['business_value_pts']?.toString() ?? json['dr_business_value']?.toString() ?? json['business_value']?.toString() ?? '0')?.toInt() ?? 0,
       // Handle boolean sent as 1/0 or true/false
       isSubmitted: json['is_submitted'] == 1 || json['is_submitted'] == true,
+      typeId: json['type_id'] is int
+          ? json['type_id'] as int
+          : int.tryParse(json['type_id']?.toString() ?? ''),
       rawJointWork: _parseJsonStringList(json['joint_work']),
       rawBrandDetails: _parseJsonStringList(json['brand_details']),
       rawSamples: _parseJsonStringList(json['samples']),

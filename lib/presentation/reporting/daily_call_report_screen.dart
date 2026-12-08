@@ -235,8 +235,6 @@ class _CallReportScreenState extends State<CallReportScreen> {
     final int totalVisited = summary['total_visited'] ?? 0;
     final int plannedVisited = summary['planned_visited'] ?? 0;
     final int unplannedVisited = summary['unplanned_visited'] ?? 0;
-    final int frdMet = summary['frd_met'] ?? 0;
-    final int kblMet = summary['kbl_met'] ?? 0;
     final double productivity = (summary['productivity'] ?? 0).toDouble();
 
     return Padding(
@@ -279,14 +277,6 @@ class _CallReportScreenState extends State<CallReportScreen> {
                   unplannedVisited,
                   Colors.orange,
                 ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                _buildCategoryBadge("FRD Met", frdMet, Colors.indigo),
-                _buildCategoryBadge("KBL Met", kblMet, Colors.purple),
               ],
             ),
           ],

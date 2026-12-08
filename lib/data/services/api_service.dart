@@ -685,6 +685,95 @@ class ApiService {
       throw Exception("Failed to load history");
     }
   }
+
+  // --- SEPARATE NFW LEAVE MANAGEMENT ---
+  Future<Map<String, dynamic>> getNfwLeaveTypes() async {
+    final token = await getToken();
+    final response = await http.get(
+      Uri.parse('$baseUrl/app/nfw-leave/types'),
+      headers: {'Authorization': 'Bearer $token', 'Accept': 'application/json'},
+    );
+
+    if (response.statusCode == 200) {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        if (decoded['success'] == false) {
+          throw Exception(decoded['message'] ?? 'Failed to load leave types');
+        }
+        final data = decoded['data'];
+        if (data is Map) {
+          return Map<String, dynamic>.from(data);
+        }
+      }
+      return {};
+    } else {
+      throw Exception(_errorMessageFromBody(response.body));
+    }
+  }
+
+  Future<List<dynamic>> getNfwLeaveHistory() async {
+    final token = await getToken();
+    final response = await http.get(
+      Uri.parse('$baseUrl/app/nfw-leave/history'),
+      headers: {'Authorization': 'Bearer $token', 'Accept': 'application/json'},
+    );
+
+    if (response.statusCode == 200) {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map && decoded['data'] is List) {
+        return List<dynamic>.from(decoded['data'] as List);
+      }
+      if (decoded is List) {
+        return List<dynamic>.from(decoded);
+      }
+      return [];
+    } else {
+      throw Exception(_errorMessageFromBody(response.body));
+    }
+  }
+
+  Future<void> submitNfwLeave({
+    required DateTime fromDate,
+    required DateTime toDate,
+    required DateTime reportDate,
+    required String name,
+    required String session,
+    String remarks = '',
+  }) async {
+    final token = await getToken();
+    final response = await http.post(
+      Uri.parse('$baseUrl/app/nfw-leave/apply'),
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $token',
+      },
+      body: jsonEncode({
+        'from_date': DateFormat('yyyy-MM-dd').format(fromDate),
+        'to_date': DateFormat('yyyy-MM-dd').format(toDate),
+        'report_date': DateFormat('yyyy-MM-dd').format(reportDate),
+        'name': name,
+        'session': session,
+        'remarks': remarks,
+      }),
+    );
+
+    if (response.statusCode != 200 && response.statusCode != 201) {
+      throw Exception(_errorMessageFromBody(response.body));
+    }
+
+    dynamic decoded;
+    try {
+      decoded = jsonDecode(response.body);
+    } catch (_) {
+      return;
+    }
+    if (decoded is Map && decoded['success'] == false) {
+      throw Exception(
+        decoded['message']?.toString() ?? 'Failed to submit leave',
+      );
+    }
+  }
   // --- LEAVE MANAGEMENT ---
 
   // 1. Get Leave Types & Balances (For Apply Screen)

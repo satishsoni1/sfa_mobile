@@ -1,4 +1,4 @@
-﻿import '../tp_deviation/tp_deviation_history_screen.dart';
+import '../tp_deviation/tp_deviation_history_screen.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
@@ -38,6 +38,7 @@ import '../reporting/ManagerJointWorkScreen.dart';
 import '../reporting/TeamTerritoryScreen.dart';
 import 'external_links_screen.dart';
 import '../reporting/daily_report_screen.dart';
+import '../reporting/nfw_leave_screen.dart';
 import '../reporting/nfw_report_screen.dart';
 import '../dcr/dcr_unlock_request_screen.dart';
 import '../tour_plan/tour_plan_screen.dart';
@@ -1361,6 +1362,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
         "NFW Report",
         Colors.brown,
         () => _navigateTo(const NfwReportScreen()),
+      ),
+      _MenuAction(
+        Icons.event_busy_outlined,
+        "Leave",
+        Colors.indigo,
+        () => _navigateTo(const NfwLeaveScreen()),
       ),
       _MenuAction(
         Icons.lock_open,

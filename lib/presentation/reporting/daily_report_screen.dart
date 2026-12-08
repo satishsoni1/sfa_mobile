@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../data/models/visit_report.dart';
 import '../../providers/report_provider.dart';
 import 'reporting_screen.dart';
 
@@ -202,138 +203,7 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
                         ],
                       ),
                     )
-                  : ListView.builder(
-                      padding: const EdgeInsets.only(
-                        top: 20,
-                        left: 16,
-                        right: 16,
-                        bottom: 100,
-                      ), // Extra bottom padding for button
-                      itemCount: reports.length,
-                      itemBuilder: (context, index) {
-                        final r = reports[index];
-                        final bool isSubmitted = reportProvider.isDaySubmitted;
-
-                        return Card(
-                          elevation: 0,
-                          color: Colors.white,
-                          margin: const EdgeInsets.only(bottom: 12),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
-                            side: BorderSide(color: Colors.grey.shade200),
-                          ),
-                          child: InkWell(
-                            borderRadius: BorderRadius.circular(16),
-                            onTap: () {
-                              if (isSubmitted) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text(
-                                      "Cannot edit. Day is already submitted.",
-                                    ),
-                                    backgroundColor: Colors.redAccent,
-                                  ),
-                                );
-                              } else {
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) => ReportingScreen(
-                                      doctorId: r.doctorId,
-                                      doctorName: r.doctorName,
-                                      doctorSpeciality: r.doctorSpeciality,
-                                      existingReport: r,
-                                    ),
-                                  ),
-                                ).then((_) => _fetchReportsForDate());
-                              }
-                            },
-                            child: Padding(
-                              padding: const EdgeInsets.all(16),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Container(
-                                        height: 45,
-                                        width: 45,
-                                        decoration: BoxDecoration(
-                                          color: Color(0xFFE0F2F1),
-                                          shape: BoxShape.circle,
-                                          border: Border.all(
-                                            color: Color(0xFFB2DFDB),
-                                          ),
-                                        ),
-                                        child: const Icon(
-                                          Icons.person_outline,
-                                          color: Color(0xFF0B8482),
-                                          size: 22,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 16),
-                                      Expanded(
-                                        child: Text(
-                                          r.doctorName,
-                                          style: GoogleFonts.poppins(
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 15,
-                                            color: Colors.black87,
-                                          ),
-                                        ),
-                                      ),
-                                      Container(
-                                        padding: const EdgeInsets.all(8),
-                                        decoration: BoxDecoration(
-                                          color: isSubmitted
-                                              ? Colors.grey.shade100
-                                              : Colors.blue.shade50,
-                                          shape: BoxShape.circle,
-                                        ),
-                                        child: Icon(
-                                          isSubmitted
-                                              ? Icons.lock_outline
-                                              : Icons.edit_outlined,
-                                          color: isSubmitted
-                                              ? Colors.grey
-                                              : Colors.blueAccent,
-                                          size: 18,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-
-                                  // REMARKS SECTION
-                                  if (r.remarks != null &&
-                                      r.remarks.toString().isNotEmpty) ...[
-                                    const SizedBox(height: 12),
-                                    Container(
-                                      width: double.infinity,
-                                      padding: const EdgeInsets.all(12),
-                                      decoration: BoxDecoration(
-                                        color: Colors.grey.shade50,
-                                        borderRadius: BorderRadius.circular(8),
-                                        border: Border.all(
-                                          color: Colors.grey.shade100,
-                                        ),
-                                      ),
-                                      child: Text(
-                                        "Remark: ${r.remarks}",
-                                        style: GoogleFonts.poppins(
-                                          fontSize: 12,
-                                          fontStyle: FontStyle.italic,
-                                          color: Colors.grey.shade700,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                          ),
-                        );
-                      },
-                    ),
+                  : _buildVisitList(reports, reportProvider.isDaySubmitted),
             ),
           ],
         ),
@@ -606,6 +476,286 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
                 ),
               ),
             ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildVisitList(List<VisitReport> reports, bool isSubmitted) {
+    final bool hasTypeFlag = reports.any((r) => r.typeId == 1 || r.typeId == 2);
+    if (!hasTypeFlag) {
+      return ListView.builder(
+        padding: const EdgeInsets.only(
+          top: 20,
+          left: 16,
+          right: 16,
+          bottom: 100,
+        ),
+        itemCount: reports.length,
+        itemBuilder: (context, index) =>
+            _buildVisitCard(reports[index], isSubmitted),
+      );
+    }
+
+    final drReports = reports.where((r) => r.typeId == 1).toList();
+    final chemistReports = reports.where((r) => r.typeId == 2).toList();
+
+    return ListView(
+      padding: const EdgeInsets.only(
+        top: 20,
+        left: 16,
+        right: 16,
+        bottom: 100,
+      ),
+      children: [
+        _buildCollapsibleGroup(
+          storageKey: const PageStorageKey<String>('daily_report_dr'),
+          title: 'Dr',
+          icon: Icons.medical_services_outlined,
+          accentColor: const Color(0xFF0B8482),
+          reports: drReports,
+          isSubmitted: isSubmitted,
+          isChemist: false,
+        ),
+        const SizedBox(height: 12),
+        _buildCollapsibleGroup(
+          storageKey: const PageStorageKey<String>('daily_report_chemist'),
+          title: 'Chemist',
+          icon: Icons.storefront_outlined,
+          accentColor: const Color(0xFFF26E2B),
+          reports: chemistReports,
+          isSubmitted: isSubmitted,
+          isChemist: true,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCollapsibleGroup({
+    required Key storageKey,
+    required String title,
+    required IconData icon,
+    required Color accentColor,
+    required List<VisitReport> reports,
+    required bool isSubmitted,
+    required bool isChemist,
+  }) {
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.grey.shade200),
+      ),
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          key: storageKey,
+          initiallyExpanded: reports.isNotEmpty,
+          tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          leading: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: accentColor.withValues(alpha: 0.1),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, color: accentColor, size: 20),
+          ),
+          title: Row(
+            children: [
+              Text(
+                title,
+                style: GoogleFonts.poppins(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 15,
+                  color: Colors.black87,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: accentColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  '${reports.length}',
+                  style: GoogleFonts.poppins(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: accentColor,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          children: reports.isEmpty
+              ? [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Text(
+                      'No visits recorded',
+                      style: GoogleFonts.poppins(
+                        fontSize: 12,
+                        color: Colors.grey.shade500,
+                      ),
+                    ),
+                  ),
+                ]
+              : reports
+                  .map(
+                    (r) => _buildVisitCard(
+                      r,
+                      isSubmitted,
+                      isChemist: isChemist,
+                    ),
+                  )
+                  .toList(),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildVisitCard(
+    VisitReport r,
+    bool isSubmitted, {
+    bool isChemist = false,
+  }) {
+    final bool canTap = !isChemist;
+    final Color avatarBg = isChemist
+        ? const Color(0xFFFFF0E8)
+        : const Color(0xFFE0F2F1);
+    final Color avatarBorder = isChemist
+        ? const Color(0xFFFBD1BB)
+        : const Color(0xFFB2DFDB);
+    final Color avatarIconColor = isChemist
+        ? const Color(0xFFF26E2B)
+        : const Color(0xFF0B8482);
+
+    return Card(
+      elevation: 0,
+      color: isChemist ? const Color(0xFFFAFAFA) : Colors.white,
+      margin: const EdgeInsets.only(bottom: 12),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: Colors.grey.shade200),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: canTap
+            ? () {
+                if (isSubmitted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        "Cannot edit. Day is already submitted.",
+                      ),
+                      backgroundColor: Colors.redAccent,
+                    ),
+                  );
+                } else {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => ReportingScreen(
+                        doctorId: r.doctorId,
+                        doctorName: r.doctorName,
+                        doctorSpeciality: r.doctorSpeciality,
+                        existingReport: r,
+                      ),
+                    ),
+                  ).then((_) => _fetchReportsForDate());
+                }
+              }
+            : null,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    height: 45,
+                    width: 45,
+                    decoration: BoxDecoration(
+                      color: avatarBg,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: avatarBorder),
+                    ),
+                    child: Icon(
+                      isChemist
+                          ? Icons.local_pharmacy_outlined
+                          : Icons.person_outline,
+                      color: avatarIconColor,
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Text(
+                      r.doctorName,
+                      style: GoogleFonts.poppins(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 15,
+                        color: Colors.black87,
+                      ),
+                    ),
+                  ),
+                  if (canTap)
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: isSubmitted
+                            ? Colors.grey.shade100
+                            : Colors.blue.shade50,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        isSubmitted
+                            ? Icons.lock_outline
+                            : Icons.edit_outlined,
+                        color: isSubmitted ? Colors.grey : Colors.blueAccent,
+                        size: 18,
+                      ),
+                    )
+                  else
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: Colors.grey.shade100,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.lock_outline,
+                        color: Colors.grey,
+                        size: 18,
+                      ),
+                    ),
+                ],
+              ),
+              if (r.remarks.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade50,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.grey.shade100),
+                  ),
+                  child: Text(
+                    "Remark: ${r.remarks}",
+                    style: GoogleFonts.poppins(
+                      fontSize: 12,
+                      fontStyle: FontStyle.italic,
+                      color: Colors.grey.shade700,
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
         ),
       ),
