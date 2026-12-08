@@ -247,7 +247,7 @@ class ApiService {
       body: jsonEncode(visitData),
     );
     if (response.statusCode != 200 && response.statusCode != 201) {
-      throw Exception('Failed to save visit');
+      throw Exception(_errorMessageFromBody(response.body));
     }
   }
 
@@ -334,7 +334,7 @@ class ApiService {
     if (response.statusCode == 200) {
       return jsonDecode(response.body);
     } else {
-      throw Exception('Failed to load doctors');
+      throw Exception(_errorMessageFromBody(response.body));
     }
   }
 
@@ -491,7 +491,9 @@ class ApiService {
       headers: await _getHeaders(),
       body: jsonEncode(data),
     );
-    if (response.statusCode != 200) throw Exception("Update failed");
+    if (response.statusCode != 200) {
+      throw Exception(_errorMessageFromBody(response.body));
+    }
   }
 
   Future<void> deleteVisit({
@@ -928,9 +930,12 @@ class ApiService {
       'employee_id': employeeId.toString(),
       'reason': reason,
     };
-    if (requestType == 'WEB' && fromDate != null && toDate != null) {
-      fields['from_date'] = fromDate;
-      fields['to_date'] = toDate;
+    if (fromDate != null &&
+        fromDate.trim().isNotEmpty &&
+        toDate != null &&
+        toDate.trim().isNotEmpty) {
+      fields['from_date'] = fromDate.trim();
+      fields['to_date'] = toDate.trim();
     }
 
     final uri = Uri.parse('$baseUrl/dcr/unlock');
@@ -940,8 +945,13 @@ class ApiService {
       'Content-Type': 'application/x-www-form-urlencoded',
     }, body: fields);
 
-    final decoded = jsonDecode(response.body);
-    if (decoded is Map<String, dynamic>) return decoded;
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) return decoded;
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    } catch (_) {
+      throw Exception('Failed to submit DCR unlock (${response.statusCode})');
+    }
     throw Exception('Unexpected response from DCR unlock API');
   }
 
@@ -2281,13 +2291,16 @@ Future<void> submitFullMonth(int month, int year) async {
   /// Returns {da_type, da_amount, total_km, road_km, ta_amount, ta_mode, station_type, from_town, to_town}
   Future<Map<String, dynamic>> recalculateOnLastLocation(
       String date, String fromTown, String toTown,
-      {String? nfwType, String? taDirection}) async {
+      {String? nfwType, String? taDirection, List<String>? waypoints}) async {
     final token = await getToken();
     final body = <String, dynamic>{
       'date'      : date,
       'from_town' : fromTown,
       'to_town'   : toTown,
     };
+    if (waypoints != null && waypoints.length >= 2) {
+      body['waypoints'] = waypoints;
+    }
     if (nfwType != null && nfwType.isNotEmpty) {
       body['nfw_type'] = nfwType.toLowerCase();
     }

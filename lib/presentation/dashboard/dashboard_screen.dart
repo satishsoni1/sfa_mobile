@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -75,7 +75,7 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   // --- APP VERSION (Update this manually before every new build) ---
-  static const String CURRENT_APP_VERSION = "1.0.80";
+  static const String CURRENT_APP_VERSION = "1.0.81";
 
   // --- STATE ---
   bool _isCheckedIn = false;
@@ -84,6 +84,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   bool _isLoadingAction = false;
   bool _isRefreshing = false;
   bool? _attendanceWebDcrAllowed;
+  bool? _canSeeWebOption;
+  bool _isNewJoineeGrace = false;
   Map<String, dynamic>? _dcrAccess;
 
   // Expense Data
@@ -421,16 +423,35 @@ class _DashboardScreenState extends State<DashboardScreen> {
       final status = statusData['status'];
       final data = statusData['data'];
       final employee = statusData['employee'];
-      final webDcrAllowed =
-          data is Map<String, dynamic> && data.containsKey('is_web_dcr_allowed')
-          ? _flagEnabled(data['is_web_dcr_allowed'])
-          : (employee is Map<String, dynamic>
-                ? _flagEnabled(employee['is_web_dcr_allowed'])
-                : null);
+
+      bool? readFlag(String key) {
+        if (data is Map && data.containsKey(key) && data[key] != null) {
+          return _flagEnabled(data[key]);
+        }
+        if (employee is Map &&
+            employee.containsKey(key) &&
+            employee[key] != null) {
+          return _flagEnabled(employee[key]);
+        }
+        return null;
+      }
+
+      final webDcrAllowed = readFlag('is_web_dcr_allowed');
+      final canSeeWeb = readFlag('can_see_web_option') ?? webDcrAllowed;
+      final graceActive = readFlag('is_new_joinee_grace');
 
       setState(() {
         if (webDcrAllowed != null) {
           _attendanceWebDcrAllowed = webDcrAllowed;
+        }
+        if (canSeeWeb != null) {
+          _canSeeWebOption = canSeeWeb;
+        }
+        if (graceActive != null) {
+          _isNewJoineeGrace = graceActive;
+        }
+        if (_dcrAccess == null && data is Map) {
+          _dcrAccess = Map<String, dynamic>.from(data);
         }
         if (status == 'Working' || status == 'On Break') {
           _isCheckedIn = true;
@@ -488,9 +509,30 @@ class _DashboardScreenState extends State<DashboardScreen> {
       final dcrAccess = data['dcr_access'];
       Map<String, dynamic>? dcrMap;
       bool? webAllowed;
+      bool? canSeeWeb;
+      bool? graceActive;
       if (dcrAccess is Map) {
         dcrMap = Map<String, dynamic>.from(dcrAccess);
-        webAllowed = _flagEnabled(dcrMap['is_web_dcr_allowed']);
+        if (dcrMap.containsKey('is_web_dcr_allowed') &&
+            dcrMap['is_web_dcr_allowed'] != null) {
+          webAllowed = _flagEnabled(dcrMap['is_web_dcr_allowed']);
+        }
+        if (dcrMap.containsKey('can_see_web_option') &&
+            dcrMap['can_see_web_option'] != null) {
+          canSeeWeb = _flagEnabled(dcrMap['can_see_web_option']);
+        } else {
+          canSeeWeb = webAllowed;
+        }
+        if (dcrMap.containsKey('is_new_joinee_grace') &&
+            dcrMap['is_new_joinee_grace'] != null) {
+          graceActive = _flagEnabled(dcrMap['is_new_joinee_grace']);
+        }
+      }
+      if (canSeeWeb == null && data['can_see_web_option'] != null) {
+        canSeeWeb = _flagEnabled(data['can_see_web_option']);
+      }
+      if (graceActive == null && data['is_new_joinee_grace'] != null) {
+        graceActive = _flagEnabled(data['is_new_joinee_grace']);
       }
 
       // 2. Extract version and check for web update
@@ -533,7 +575,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
       setState(() {
         if (dcrMap != null) {
           _dcrAccess = dcrMap;
-          _attendanceWebDcrAllowed = webAllowed;
+          if (webAllowed != null) {
+            _attendanceWebDcrAllowed = webAllowed;
+          }
+        }
+        if (canSeeWeb != null) {
+          _canSeeWebOption = canSeeWeb;
+        }
+        if (graceActive != null) {
+          _isNewJoineeGrace = graceActive;
         }
         _unreadNotificationCount = unreadCount;
         _pendingCounts = pendingMap;
@@ -976,7 +1026,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final notifCount = _unreadNotificationCount;
     final pendingTotal = _pendingCounts['total'] ?? 0;
     final dcr = _dcrAccess;
-    final bool isDcrLocked = _isTabDcrLocked(dcr);
+    final bool isGrace = _isNewJoineeGrace || _flagEnabled(dcr?['is_new_joinee_grace']);
+    final bool isDcrLocked = !isGrace && _isTabDcrLocked(dcr);
 
     return IntrinsicHeight(
       child: Row(
@@ -1062,7 +1113,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                               ),
                             ),
                             TextSpan(
-                              text: isDcrLocked ? "Locked" : "Unlocked",
+                              text: isGrace
+                                  ? "Grace Active"
+                                  : isDcrLocked
+                                      ? "Locked"
+                                      : "Unlocked",
                               style: GoogleFonts.poppins(
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.bold,
@@ -1193,7 +1248,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   void _showDcrAccessDetailsSheet() {
     final dcr = _dcrAccess;
-    final bool isDcrLocked = _isTabDcrLocked(dcr);
+    final bool isGrace = _isNewJoineeGrace || _flagEnabled(dcr?['is_new_joinee_grace']);
+    final bool isSpecialWeb = _flagEnabled(dcr?['is_special_web_access']);
+    final bool isDcrLocked = !isGrace && _isTabDcrLocked(dcr);
     final rawMissedDays =
         dcr?['tab_consecutive_missed_days']?.toString().trim();
     final String missedDays =
@@ -1201,6 +1258,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final int missedDaysCount = int.tryParse(missedDays) ?? 0;
     final String fromDate = _formatDateStr(dcr?['web_dcr_allowed_from_date']);
     final String toDate = _formatDateStr(dcr?['web_dcr_allowed_to_date']);
+    final String rawExpiresAt = (dcr?['web_dcr_expires_at'] ?? '').toString().trim();
     final String expiryHours = (dcr?['dcr_expiry_after'] ?? '48').toString();
     final String pendingReqs = (dcr?['pending_dcr_access_requests'] ?? '0').toString();
 
@@ -1306,7 +1364,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           ),
                         ),
                         Text(
-                          !isDcrLocked ? "Unlocked" : "Locked",
+                          isGrace
+                              ? "New Joinee (15-day grace active)"
+                              : !isDcrLocked
+                                  ? "Unlocked"
+                                  : "Locked",
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.bold,
@@ -1316,6 +1378,24 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ],
                     ),
                   ),
+                  if (isSpecialWeb)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: Colors.purple.shade50,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.purple.shade200),
+                      ),
+                      child: Text(
+                        "Special Web",
+                        style: GoogleFonts.poppins(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.purple.shade800,
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -1329,6 +1409,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
               title: "Web DCR Allowed Window",
               subtitle: "$fromDate to $toDate",
             ),
+            if (rawExpiresAt.isNotEmpty && rawExpiresAt != 'null') ...[
+              const SizedBox(height: 10),
+              _buildDcrDetailTile(
+                icon: Icons.schedule_rounded,
+                iconColor: Colors.deepPurple,
+                title: "Web Access Expires At",
+                subtitle: rawExpiresAt,
+              ),
+            ],
             const SizedBox(height: 10),
             _buildDcrDetailTile(
               icon: Icons.timer_outlined,
@@ -1724,8 +1813,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Widget _buildQuickActions() {
     final user = Provider.of<AuthProvider>(context).user;
-    final canUseWebDcr =
-        _attendanceWebDcrAllowed ?? user?.isWebDcrAllowed ?? false;
+    final canUseWebDcr = _canSeeWebOption ??
+        _attendanceWebDcrAllowed ??
+        user?.canSeeWebOption ??
+        user?.isWebDcrAllowed ??
+        false;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1935,12 +2027,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
             Colors.pink,
             () => _navigateTo(const DoctorBrandScreen()),
           ),
-          // _MenuAction(
-          //   Icons.format_list_numbered_rounded,
-          //   "Dr Brand Prioritisation",
-          //   Colors.deepPurple,
-          //   () => _navigateTo(const DoctorBrandPriorityScreen()),
-          // ),
+          _MenuAction(
+            Icons.format_list_numbered_rounded,
+            "Dr Brand Prioritisation",
+            Colors.deepPurple,
+            () => _navigateTo(const DoctorBrandPriorityScreen()),
+          ),
           _MenuAction(
             Icons.medical_information_outlined,
             "Zorberry Tab Daily Rxn List",

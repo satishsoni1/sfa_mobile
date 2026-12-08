@@ -1908,10 +1908,17 @@ class _ExpenseScreenState extends State<ExpenseScreen> {
       final String? nfwTypeParam = _expenseMode == 'NFW'
           ? (_selectedAdminWorkId != null ? 'admin_work' : _nfwType.toLowerCase())
           : null;
+      final waypoints = _expenseMode == 'FIELD'
+          ? _fieldWaypoints
+              .where((town) => town != null && town.isNotEmpty)
+              .cast<String>()
+              .toList()
+          : null;
       final result = await ApiService().recalculateOnLastLocation(
           dateStr, fromTown, toTown,
           nfwType: nfwTypeParam,
-          taDirection: capturedDir);
+          taDirection: capturedDir,
+          waypoints: waypoints);
       if (!mounted) return;
 
       final daType   = (result['da_type']?.toString() ?? 'HQ').toUpperCase();
