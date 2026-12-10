@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
 import '../../data/services/api_service.dart';
+import '../../providers/auth_provider.dart';
 import 'create_tour_plan_screen.dart';
+import 'tour_plan_campaign_summary_screen.dart';
 import 'tour_plan_review_screen.dart';
 
 class RouteTourPlanScreen extends StatefulWidget {
@@ -29,6 +32,9 @@ class _RouteTourPlanScreenState extends State<RouteTourPlanScreen> {
 
   Map<String, dynamic> _monthlyPlans = {};
   String _monthStatus = 'Draft'; // NEW: Tracks the status of the entire month
+  bool _isCampaignTpEligible = true;
+  Map<String, dynamic>? _campaignValidationSummary;
+  bool _isLoadingSummary = false;
 
   final Color _primaryColor = const Color(0xFF2E3192);
   final Color _bgColor = const Color(0xFFF4F6F9);
@@ -55,7 +61,10 @@ class _RouteTourPlanScreenState extends State<RouteTourPlanScreen> {
   Future<void> _loadInitialData() async {
     setState(() => _isLoading = true);
     try {
-      _subordinates = await _api.getSubordinates();
+      _subordinates = await _api.getSubordinates(
+        month: _selectedDate.month,
+        year: _selectedDate.year,
+      );
       
       if (widget.initialSubordinateId != null) {
         try {
@@ -75,6 +84,28 @@ class _RouteTourPlanScreenState extends State<RouteTourPlanScreen> {
     }
   }
 
+  Future<void> _loadSubordinatesForMonth(DateTime monthDate) async {
+    try {
+      final subs = await _api.getSubordinates(
+        month: monthDate.month,
+        year: monthDate.year,
+      );
+      if (mounted) {
+        setState(() {
+          _subordinates = subs;
+          if (_selectedSubordinate != null) {
+            final stillPresent = _subordinates.any((sub) => sub['id'] == _selectedSubordinate['id']);
+            if (!stillPresent) {
+              _selectedSubordinate = null;
+            }
+          }
+        });
+      }
+    } catch (e) {
+      debugPrint("Error loading subordinates for month: $e");
+    }
+  }
+
   Future<void> _openReviewMonth() async {
     final result = await Navigator.push(
       context,
@@ -84,6 +115,8 @@ class _RouteTourPlanScreenState extends State<RouteTourPlanScreen> {
           monthlyPlans: _monthlyPlans,
           monthStatus: _monthStatus, 
           userId: _selectedSubordinate?['id'],
+          isCampaignTpEligible: _isCampaignTpEligible,
+          subordinates: _subordinates,
         ),
       ),
     );
@@ -91,27 +124,57 @@ class _RouteTourPlanScreenState extends State<RouteTourPlanScreen> {
   }
 
   // --- API CALL ---
- Future<void> _fetchMonthlyPlans() async {
+  Future<void> _fetchMonthlyPlans() async {
     setState(() => _isLoading = true);
     try {
       final response = await _api.getMonthlyAreaPlans(
         _selectedDate,
         userId: _selectedSubordinate?['id'],
+        employeeId: _currentEmployeeId,
       );
       if (mounted) {
         setState(() {
           _monthStatus = response['month_status'] ?? 'Draft';
           
-          // --- THE FIX IS HERE ---
+          // Parse is_campaign_tp_eligible (default true, but false if explicitly false)
+          bool isEligible = true;
+          if (response.containsKey('is_campaign_tp_eligible')) {
+            final val = response['is_campaign_tp_eligible'];
+            if (val is bool) {
+              isEligible = val;
+            } else if (val is int) {
+              isEligible = val == 1;
+            } else if (val is String) {
+              isEligible = val.toLowerCase() == 'true' || val == '1';
+            }
+          } else if (response.containsKey('campaign_tp_enabled')) {
+            final val = response['campaign_tp_enabled'];
+            if (val is bool) {
+              isEligible = val;
+            } else if (val is int) {
+              isEligible = val == 1;
+            } else if (val is String) {
+              isEligible = val.toLowerCase() == 'true' || val == '1';
+            }
+          }
+          _isCampaignTpEligible = isEligible;
+
           var plansData = response['plans'];
           
-          if (plansData == null || plansData is List) {
-            // Laravel returned [] (List) because it was empty. 
-            // Force it to be an empty Map {} so Dart doesn't crash.
+          if (plansData == null) {
             _monthlyPlans = {}; 
-          } else {
-            // It has data, so it correctly came back as a Map
+          } else if (plansData is Map) {
             _monthlyPlans = Map<String, dynamic>.from(plansData);
+          } else if (plansData is List) {
+            _monthlyPlans = {};
+            for (var item in plansData) {
+              if (item is Map) {
+                final d = item['plan_date']?.toString() ?? item['date']?.toString();
+                if (d != null && d.isNotEmpty) {
+                  _monthlyPlans[d] = item;
+                }
+              }
+            }
           }
         });
       }
@@ -120,6 +183,75 @@ class _RouteTourPlanScreenState extends State<RouteTourPlanScreen> {
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
+    // Fetch campaign validation summary in parallel only if eligible
+    if (_isCampaignTpEligible) {
+      _fetchCampaignSummary();
+    } else {
+      if (mounted) {
+        setState(() {
+          _campaignValidationSummary = null;
+          _isLoadingSummary = false;
+        });
+      }
+    }
+  }
+
+  int? get _currentEmployeeId {
+    if (_selectedSubordinate != null && _selectedSubordinate['id'] != null) {
+      return int.tryParse(_selectedSubordinate['id'].toString());
+    }
+    final user = Provider.of<AuthProvider>(context, listen: false).user;
+    return user?.employeeId;
+  }
+
+  Future<void> _fetchCampaignSummary() async {
+    if (!_isCampaignTpEligible) return;
+    final empId = _currentEmployeeId;
+    if (empId == null) return;
+    setState(() => _isLoadingSummary = true);
+    try {
+      final monthStr = DateFormat('yyyy-MM').format(_selectedDate);
+      final res = await _api.fetchTourPlanCampaignValidation(
+        employeeId: empId,
+        month: monthStr,
+      );
+      if (mounted) {
+        setState(() {
+          if (res['success'] == true && res['data'] != null) {
+            _campaignValidationSummary = res;
+          } else {
+            _campaignValidationSummary = null;
+          }
+          _isLoadingSummary = false;
+        });
+      }
+    } catch (e) {
+      debugPrint("Error fetching campaign summary: $e");
+      if (mounted) setState(() => _isLoadingSummary = false);
+    }
+  }
+
+  void _openCampaignSummary() async {
+    if (!_isCampaignTpEligible) return;
+    final empId = _currentEmployeeId;
+    if (empId == null) return;
+    final user = Provider.of<AuthProvider>(context, listen: false).user;
+    final String myName = user != null ? "${user.firstName} ${user.lastName ?? ''}".trim() : "My Territory";
+    final empName = _selectedSubordinate?['name']?.toString() ??
+        (myName.isNotEmpty ? myName : "My Territory");
+
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => TourPlanCampaignSummaryScreen(
+          employeeId: empId,
+          employeeName: empName,
+          month: _selectedDate,
+          initialData: _campaignValidationSummary,
+        ),
+      ),
+    );
+    _fetchMonthlyPlans();
   }
 
   @override
@@ -155,6 +287,12 @@ class _RouteTourPlanScreenState extends State<RouteTourPlanScreen> {
           ],
         ),
         actions: [
+          if (_isCampaignTpEligible)
+            IconButton(
+              icon: const Icon(Icons.analytics_outlined, color: Colors.white),
+              onPressed: _openCampaignSummary,
+              tooltip: "Campaign & Call Summary",
+            ),
           if (_subordinates.isNotEmpty)
             IconButton(
               icon: const Icon(Icons.people_alt, color: Colors.white),
@@ -188,6 +326,10 @@ class _RouteTourPlanScreenState extends State<RouteTourPlanScreen> {
               ),
             ),
 
+          // Quick Pill Banner for Campaign & Call Summary
+          if (_isCampaignTpEligible)
+            _buildCampaignSummaryQuickPill(),
+
           _buildDateStrip(),
 
           Expanded(
@@ -198,8 +340,7 @@ class _RouteTourPlanScreenState extends State<RouteTourPlanScreen> {
         ],
       ),
       
-      // Hide FAB if manager is viewing OR if the employee's month is locked
-      floatingActionButton: (isManagerView || isMonthLocked)
+      floatingActionButton: (isManagerView || (isMonthLocked && (todaysPlan == null || (todaysPlan['is_day_unlocked'] != true && todaysPlan['is_editable'] != true))))
           ? null 
           : FloatingActionButton.extended(
               onPressed: () async {
@@ -211,15 +352,23 @@ class _RouteTourPlanScreenState extends State<RouteTourPlanScreen> {
                       userId: _selectedSubordinate?['id'],
                       userName: _selectedSubordinate?['name'] ?? "Myself",
                       existingData: todaysPlan,
+                      isCampaignTpEligible: _isCampaignTpEligible,
                     ),
                   ),
                 );
                 if (result == true) _fetchMonthlyPlans();
               },
-              backgroundColor: _primaryColor,
-              icon: const Icon(Icons.map, color: Colors.white),
+              backgroundColor: (isMonthLocked && todaysPlan?['is_day_unlocked'] == true)
+                  ? Colors.green.shade700
+                  : _primaryColor,
+              icon: Icon(
+                (isMonthLocked && todaysPlan?['is_day_unlocked'] == true)
+                    ? Icons.lock_open
+                    : Icons.map,
+                color: Colors.white,
+              ),
               label: Text(
-                "Plan Day",
+                todaysPlan != null ? "Edit Plan" : "Plan Day",
                 style: GoogleFonts.poppins(
                   color: Colors.white,
                   fontWeight: FontWeight.bold,
@@ -258,12 +407,13 @@ class _RouteTourPlanScreenState extends State<RouteTourPlanScreen> {
                   ),
                 );
               }).toList(),
-              onChanged: (newMonth) {
+              onChanged: (newMonth) async {
                 if (newMonth != null) {
                   setState(() {
                     // Switch to the 1st of the selected month
                     _selectedDate = newMonth;
                   });
+                  await _loadSubordinatesForMonth(newMonth);
                   _fetchMonthlyPlans();
                 }
               },
@@ -289,6 +439,183 @@ class _RouteTourPlanScreenState extends State<RouteTourPlanScreen> {
     );
   }
 
+  Widget _buildCampaignSummaryQuickPill() {
+    if (_isLoadingSummary && _campaignValidationSummary == null) {
+      return Container(
+        margin: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: Colors.grey.shade200),
+        ),
+        child: const Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            SizedBox(
+              width: 14,
+              height: 14,
+              child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF4A148C)),
+            ),
+            SizedBox(width: 8),
+            Text(
+              "Validating campaign targets...",
+              style: TextStyle(fontSize: 11, color: Colors.grey),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (_campaignValidationSummary == null) {
+      return Container(
+        margin: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+        child: InkWell(
+          onTap: _openCampaignSummary,
+          borderRadius: BorderRadius.circular(10),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFF4A148C).withValues(alpha: 0.2)),
+            ),
+            child: Row(
+              children: [
+                const Icon(Icons.campaign, color: Color(0xFF4A148C), size: 18),
+                const SizedBox(width: 8),
+                Text(
+                  "Campaign & Call Summary",
+                  style: GoogleFonts.poppins(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF4A148C),
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  "Tap to view ›",
+                  style: GoogleFonts.poppins(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: const Color(0xFF4A148C),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    final data = _campaignValidationSummary!['data'] as Map<String, dynamic>? ?? {};
+    final summary = data['summary'] as Map<String, dynamic>? ?? {};
+    final bool isValid = summary['is_valid'] == true || _campaignValidationSummary!['is_valid'] == true;
+    final int plannedCalls = int.tryParse(summary['planned_calls']?.toString() ?? '0') ?? 0;
+    final int expectedCalls = int.tryParse(summary['expected_calls']?.toString() ?? '0') ?? 0;
+    final int targetDrs = int.tryParse(summary['target_doctors_count']?.toString() ?? '0') ?? 0;
+    final int uniqueDrs = int.tryParse(summary['unique_doctors_planned']?.toString() ?? '0') ?? 0;
+    final int campCount = int.tryParse(summary['campaigns_count']?.toString() ?? '0') ?? 0;
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: _openCampaignSummary,
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(
+              color: isValid ? const Color(0xFFFAF5FC) : const Color(0xFFFFF3E0),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: isValid ? const Color(0xFFBA68C8).withValues(alpha: 0.4) : Colors.orange.shade300,
+                width: 1.2,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.02),
+                  blurRadius: 4,
+                  offset: const Offset(0, 2),
+                ),
+              ],
+            ),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(5),
+                  decoration: BoxDecoration(
+                    color: isValid ? Colors.green.shade50 : Colors.orange.shade100,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    isValid ? Icons.check_circle_rounded : Icons.warning_amber_rounded,
+                    size: 16,
+                    color: isValid ? Colors.green.shade700 : Colors.orange.shade900,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: isValid ? Colors.green.shade100 : Colors.orange.shade200,
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              isValid ? "VALID" : "ISSUES",
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.bold,
+                                color: isValid ? Colors.green.shade900 : Colors.orange.shade900,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              "Calls: $plannedCalls/$expectedCalls • $uniqueDrs/$targetDrs Drs • $campCount Campaigns",
+                              style: GoogleFonts.poppins(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.grey.shade900,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        "Tap to view detailed campaign & call breakdown ›",
+                        style: GoogleFonts.poppins(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w500,
+                          color: const Color(0xFF4A148C),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(
+                  Icons.arrow_forward_ios_rounded,
+                  size: 13,
+                  color: Color(0xFF4A148C),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildDateStrip() {
     int daysInMonth = DateTime(_selectedDate.year, _selectedDate.month + 1, 0).day;
     return SizedBox(
@@ -307,7 +634,13 @@ class _RouteTourPlanScreenState extends State<RouteTourPlanScreen> {
           final isSelected = DateUtils.isSameDay(date, _selectedDate);
 
           String dKey = DateFormat('yyyy-MM-dd').format(date);
-          bool hasPlan = _monthlyPlans.containsKey(dKey);
+          final planData = _monthlyPlans[dKey];
+          bool hasPlan = planData != null;
+          bool hasCampaign = _isCampaignTpEligible && planData != null &&
+              (planData['has_campaign'] == true ||
+                  (planData['campaigns'] is List && (planData['campaigns'] as List).isNotEmpty) ||
+                  planData['campaign_id'] != null);
+          bool isDayUnlocked = planData != null && planData['is_day_unlocked'] == true;
           
           Color dotColor = Colors.transparent;
           if (hasPlan) {
@@ -347,13 +680,26 @@ class _RouteTourPlanScreenState extends State<RouteTourPlanScreen> {
                     ),
                   ),
                   const SizedBox(height: 4),
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                      color: dotColor,
-                      shape: BoxShape.circle,
-                    ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: dotColor,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      if (hasCampaign) ...[
+                        const SizedBox(width: 2),
+                        Icon(Icons.campaign, size: 9, color: isSelected ? Colors.amberAccent : const Color(0xFF7B1FA2)),
+                      ],
+                      if (isDayUnlocked) ...[
+                        const SizedBox(width: 2),
+                        Icon(Icons.lock_open, size: 9, color: isSelected ? Colors.greenAccent : Colors.green),
+                      ],
+                    ],
                   ),
                 ],
               ),
@@ -414,10 +760,191 @@ class _RouteTourPlanScreenState extends State<RouteTourPlanScreen> {
     }
 
     bool isActivity = plan['type'] == 'activity';
+    bool hasCampaign = _isCampaignTpEligible && (plan['has_campaign'] == true ||
+        (plan['campaigns'] is List && (plan['campaigns'] as List).isNotEmpty) ||
+        plan['campaign_id'] != null);
+    bool isDayUnlocked = plan['is_day_unlocked'] == true;
+    final List<String> workedWithNames = extractWorkedWithTerritoryNames(
+      plan,
+      _subordinates,
+      selfLabel: "My Territory (Self)",
+    );
 
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        if (isDayUnlocked)
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.green.shade50,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.green.shade200),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.lock_open, color: Colors.green.shade800, size: 20),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text("Date-Wise Unlock Active", style: GoogleFonts.poppins(fontWeight: FontWeight.bold, color: Colors.green.shade900, fontSize: 13)),
+                      Text("This date is open for modifications.", style: TextStyle(color: Colors.green.shade800, fontSize: 11)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+
+        if (hasCampaign) ...[
+          if (plan['campaigns'] is List && (plan['campaigns'] as List).isNotEmpty)
+            for (var c in (plan['campaigns'] as List))
+              Builder(
+                builder: (_) {
+                  if (c is! Map) return const SizedBox.shrink();
+                  final String cName = c['campaign_name']?.toString() ?? 'Campaign #${c['campaign_id'] ?? ''}';
+                  final List docsList = c['doctors'] is List ? (c['doctors'] as List) : [];
+                  final List<String> docNames = [];
+                  for (var d in docsList) {
+                    if (d is Map) {
+                      final name = d['doctor_name']?.toString() ?? d['name']?.toString();
+                      if (name != null && name.trim().isNotEmpty) {
+                        docNames.add(name.trim());
+                      }
+                    } else if (d != null && d.toString().trim().isNotEmpty) {
+                      docNames.add(d.toString().trim());
+                    }
+                  }
+
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF3E5F5),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: const Color(0xFF7B1FA2)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Icon(Icons.campaign, color: Color(0xFF4A148C), size: 24),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                cName,
+                                style: GoogleFonts.poppins(
+                                  fontWeight: FontWeight.bold,
+                                  color: const Color(0xFF4A148C),
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ),
+                            Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF4A148C),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: Text(
+                                docNames.isNotEmpty
+                                    ? "${docNames.length} ${docNames.length == 1 ? 'Call' : 'Calls'}"
+                                    : "Campaign Day",
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (docNames.isNotEmpty) ...[
+                          const SizedBox(height: 10),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: docNames.map((name) {
+                              return Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                decoration: BoxDecoration(
+                                  color: Colors.white,
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(color: const Color(0xFFBA68C8)),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.purple.withValues(alpha: 0.08),
+                                      blurRadius: 2,
+                                      offset: const Offset(0, 1),
+                                    ),
+                                  ],
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(Icons.person, size: 12, color: Color(0xFF4A148C)),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      name,
+                                      style: GoogleFonts.poppins(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: const Color(0xFF4A148C),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                        ],
+                      ],
+                    ),
+                  );
+                },
+              )
+          else
+            Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF3E5F5),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: const Color(0xFF7B1FA2)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.campaign, color: Color(0xFF4A148C), size: 24),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          plan['activity_name'] ?? (plan['campaign_name'] ?? "Campaign Field Work"),
+                          style: GoogleFonts.poppins(fontWeight: FontWeight.bold, color: const Color(0xFF4A148C), fontSize: 13),
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(color: const Color(0xFF4A148C), borderRadius: BorderRadius.circular(12)),
+                        child: const Text("Campaign Day", style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                      ),
+                    ],
+                  ),
+                  if (plan['campaign_id'] != null) ...[
+                    const SizedBox(height: 4),
+                    Text("Campaign ID: #${plan['campaign_id']}", style: TextStyle(color: Colors.purple.shade900, fontSize: 11)),
+                  ],
+                ],
+              ),
+            ),
+        ],
+
         if (isActivity)
           Card(
             elevation: 0,
@@ -449,6 +976,66 @@ class _RouteTourPlanScreenState extends State<RouteTourPlanScreen> {
             ),
           )
         else ...[
+          if (workedWithNames.isNotEmpty) ...[
+            Container(
+              margin: const EdgeInsets.only(bottom: 14),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.blue.shade50,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.blue.shade200),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.handshake, size: 17, color: _primaryColor),
+                      const SizedBox(width: 6),
+                      Text(
+                        "Working With / Territories",
+                        style: GoogleFonts.poppins(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: _primaryColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: workedWithNames.map((name) {
+                      return Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: Colors.blue.shade200),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.person_outline, size: 13, color: _primaryColor),
+                            const SizedBox(width: 4),
+                            Text(
+                              name,
+                              style: GoogleFonts.poppins(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: _primaryColor,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ),
+            ),
+          ],
           Text(
             "Planned Areas",
             style: GoogleFonts.poppins(

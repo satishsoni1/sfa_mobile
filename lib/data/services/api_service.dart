@@ -1,19 +1,74 @@
-﻿import 'dart:convert';
+import 'dart:convert';
+import 'dart:io' as io;
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
-import 'dart:io';
 import 'package:intl/intl.dart';
 import 'package:zforce/data/models/attendance_models.dart';
 import 'package:zforce/data/models/visit_report.dart';
 import '../models/doctor.dart' show Doctor;
 import '../models/tour_plan.dart' show TourPlan;
 import '../models/user_model.dart';
+import '../models/campaign_models.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+class TourPlanReasonItem {
+  final int id;
+  final String reasonType;
+  final String reasonText;
+  final bool isOther;
+  final int sortOrder;
+
+  TourPlanReasonItem({
+    required this.id,
+    required this.reasonType,
+    required this.reasonText,
+    required this.isOther,
+    required this.sortOrder,
+  });
+
+  factory TourPlanReasonItem.fromJson(Map<String, dynamic> json) {
+    final text = (json['reason_text'] ??
+            json['reason'] ??
+            json['name'] ??
+            json['title'] ??
+            json['text'] ??
+            '')
+        .toString()
+        .trim();
+    return TourPlanReasonItem(
+      id: int.tryParse(json['id']?.toString() ?? '0') ?? 0,
+      reasonType: json['reason_type']?.toString() ?? '',
+      reasonText: text,
+      isOther: json['is_other'] == true ||
+          json['is_other'] == 1 ||
+          text.toLowerCase() == 'other',
+      sortOrder: int.tryParse(json['sort_order']?.toString() ?? '0') ?? 0,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is TourPlanReasonItem &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          reasonType == other.reasonType &&
+          reasonText == other.reasonText;
+
+  @override
+  int get hashCode => Object.hash(id, reasonType, reasonText);
+}
 
 class ApiService {
   // Android Emulator uses 10.0.2.2. For Real Device use your PC IP (e.g., 192.168.1.5)
   static const String baseUrl = 'https://zorvia.globalspace.in/api';
+
+  static List<CampaignFieldDefinition>? _cachedCampaignFields;
+  static final Map<String, Map<String, dynamic>> _cachedMonthlyPlans = {};
+  static final Map<String, List<String>> _cachedTourPlanReasons = {};
+  static final Map<String, List<TourPlanReasonItem>> _cachedReasonItems = {};
 
   String _errorMessageFromBody(String body) {
     try {
@@ -47,7 +102,11 @@ class ApiService {
       final response = await http.post(
         Uri.parse('$baseUrl/login'), // Adjust endpoint if needed
         headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'username': empId, 'password': password}),
+        body: jsonEncode({
+          'username': empId,
+          'password': password,
+          'platform': 'web',
+        }),
       );
 
       final responseData = jsonDecode(response.body);
@@ -188,7 +247,7 @@ class ApiService {
       body: jsonEncode(visitData),
     );
     if (response.statusCode != 200 && response.statusCode != 201) {
-      throw Exception('Failed to save visit');
+      throw Exception(_errorMessageFromBody(response.body));
     }
   }
 
@@ -238,8 +297,11 @@ class ApiService {
   //     throw Exception('Failed to submit day');
   //   }
   // }
-  // Updated to accept an optional date string (YYYY-MM-DD)
-  Future<void> submitDayFinal({String? date, required int chemistCount}) async {
+  Future<void> submitDayFinal({
+    String? date,
+    required int chemistCount,
+    String? chemistRemark,
+  }) async {
     // Use your existing baseUrl variable mechanism
     // Ensure the endpoint path matches your Laravel route (e.g., /visits/submit-day)
     final url = Uri.parse('$baseUrl/app/new/visits/submit-day');  // new endpoint
@@ -247,6 +309,9 @@ class ApiService {
     final Map<String, dynamic> requestData = {'chemist_count': chemistCount};
     if (date != null) {
       requestData['date'] = date;
+    }
+    if (chemistRemark != null && chemistRemark.trim().isNotEmpty) {
+      requestData['chemist_remark'] = chemistRemark.trim();
     }
     final body = json.encode(requestData);
     // If date is provided, send it. Otherwise, send empty JSON (backend usually assumes 'today')
@@ -269,7 +334,7 @@ class ApiService {
     if (response.statusCode == 200) {
       return jsonDecode(response.body);
     } else {
-      throw Exception('Failed to load doctors');
+      throw Exception(_errorMessageFromBody(response.body));
     }
   }
 
@@ -299,10 +364,15 @@ class ApiService {
     }
   }
 
-  Future<List<dynamic>> getProducts() async {
+  Future<List<dynamic>> getProducts({int? employeeId}) async {
     try {
+      final uri = employeeId != null
+          ? Uri.parse('$baseUrl/app/products').replace(
+              queryParameters: {'employee_id': employeeId.toString()},
+            )
+          : Uri.parse('$baseUrl/app/products');
       final response = await http.get(
-        Uri.parse('$baseUrl/app/products'),
+        uri,
         headers: await _getHeaders(),
       );
 
@@ -421,7 +491,34 @@ class ApiService {
       headers: await _getHeaders(),
       body: jsonEncode(data),
     );
-    if (response.statusCode != 200) throw Exception("Update failed");
+    if (response.statusCode != 200) {
+      throw Exception(_errorMessageFromBody(response.body));
+    }
+  }
+
+  Future<void> deleteVisit({
+    required String doctorId,
+    required String visitDate,
+  }) async {
+    final uri = Uri.parse('$baseUrl/app/new/visits').replace(
+      queryParameters: {
+        'doctor_id': doctorId,
+        'visit_date': visitDate,
+      },
+    );
+    final int? parsedDoctorId = int.tryParse(doctorId.trim());
+    final response = await http.delete(
+      uri,
+      headers: await _getHeaders(),
+      body: jsonEncode({
+        'doctor_id': parsedDoctorId ?? doctorId,
+        'visit_date': visitDate,
+      }),
+    );
+
+    if (response.statusCode != 200 && response.statusCode != 204) {
+      throw Exception(_errorMessageFromBody(response.body));
+    }
   }
 
   // --- SPECIALITIES ---
@@ -686,11 +783,51 @@ class ApiService {
         .replace(queryParameters: {'employee_code': employeeCode});
   }
 
-  Future<List<Map<String, String>>> getSubordinatesUpload() async {
+  Future<List<Map<String, String>>> getSubordinatesUpload({
+    dynamic month,
+    dynamic year,
+    DateTime? date,
+  }) async {
     final token = await getToken();
+
+    String? monthStr;
+    String? yearStr;
+
+    if (date != null) {
+      monthStr = date.month.toString();
+      yearStr = date.year.toString();
+    } else if (month is DateTime) {
+      monthStr = month.month.toString();
+      yearStr = (year != null) ? year.toString() : month.year.toString();
+    } else {
+      if (month != null) {
+        monthStr = month.toString();
+      }
+      if (year != null) {
+        yearStr = year.toString();
+      }
+    }
+
+    String url = '$baseUrl/app/manager/subordinates';
+    final queryParams = <String, String>{};
+    if (monthStr != null && monthStr.isNotEmpty) {
+      queryParams['month'] = monthStr;
+    }
+    if (yearStr != null && yearStr.isNotEmpty) {
+      queryParams['year'] = yearStr;
+    }
+
+    if (queryParams.isNotEmpty) {
+      final uri = Uri.parse(url).replace(queryParameters: queryParams);
+      url = uri.toString();
+    }
+
     final response = await http.get(
-      Uri.parse('$baseUrl/app/manager/subordinates'),
-      headers: {'Authorization': 'Bearer $token'},
+      Uri.parse(url),
+      headers: {
+        'Authorization': 'Bearer $token',
+        'Accept': 'application/json',
+      },
     );
 
     if (response.statusCode == 200) {
@@ -793,9 +930,12 @@ class ApiService {
       'employee_id': employeeId.toString(),
       'reason': reason,
     };
-    if (requestType == 'WEB' && fromDate != null && toDate != null) {
-      fields['from_date'] = fromDate;
-      fields['to_date'] = toDate;
+    if (fromDate != null &&
+        fromDate.trim().isNotEmpty &&
+        toDate != null &&
+        toDate.trim().isNotEmpty) {
+      fields['from_date'] = fromDate.trim();
+      fields['to_date'] = toDate.trim();
     }
 
     final uri = Uri.parse('$baseUrl/dcr/unlock');
@@ -805,8 +945,13 @@ class ApiService {
       'Content-Type': 'application/x-www-form-urlencoded',
     }, body: fields);
 
-    final decoded = jsonDecode(response.body);
-    if (decoded is Map<String, dynamic>) return decoded;
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) return decoded;
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    } catch (_) {
+      throw Exception('Failed to submit DCR unlock (${response.statusCode})');
+    }
     throw Exception('Unexpected response from DCR unlock API');
   }
 
@@ -823,11 +968,6 @@ class ApiService {
     if (decoded is Map<String, dynamic>) return decoded;
     throw Exception('Unexpected response from DCR status API');
   }
-
-  // --- DCR REQUESTS (manager inbox) ---
-  // Fetches DCR requests AND extracts the merged version + dcr_access data
-  // that the server now bundles into this single response.
-  // Returns the full decoded response body so callers can pull whatever they need.
   Future<Map<String, dynamic>> fetchDcrRequestsEnriched({required int employeeId}) async {
     final token = await getToken();
     final uri = Uri.parse('$baseUrl/dcr/requests?employee_id=$employeeId');
@@ -852,8 +992,7 @@ class ApiService {
   // Original list-only helper kept intact so nothing else breaks.
   Future<List<Map<String, dynamic>>> fetchDcrRequests({required int employeeId}) async {
     final token = await getToken();
-    final uri = Uri.parse(
-        '$baseUrl/dcr/requests?employee_id=$employeeId');
+    final uri = Uri.parse('$baseUrl/approvals/dcr-requests?employee_id=$employeeId');
     final response = await http.get(uri, headers: {
       'Authorization': 'Bearer $token',
       'Accept': 'application/json',
@@ -872,6 +1011,230 @@ class ApiService {
       }
     }
     return <Map<String, dynamic>>[];
+  }
+
+  /// 1. GET /api/dcr/summary?employee_id={employeeId}
+  Future<Map<String, dynamic>> fetchDcrSummary({required int employeeId}) async {
+    final token = await getToken();
+    final uri = Uri.parse('$baseUrl/dcr/summary?employee_id=$employeeId');
+    final response = await http.get(
+      uri,
+      headers: {
+        'Authorization': 'Bearer $token',
+        'Accept': 'application/json',
+      },
+    );
+    if (response.statusCode != 200) {
+      throw Exception('Failed to load dashboard summary (${response.statusCode})');
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is Map<String, dynamic>) {
+      return decoded;
+    }
+    return <String, dynamic>{};
+  }
+
+  /// 2. GET /api/dcr/requests/by-category
+  Future<Map<String, dynamic>> fetchDcrRequestsByCategory({
+    required int employeeId,
+    required String category,
+    int page = 1,
+    int perPage = 20,
+  }) async {
+    final token = await getToken();
+    final uri = Uri.parse('$baseUrl/dcr/requests/by-category').replace(
+      queryParameters: {
+        'employee_id': employeeId.toString(),
+        'category': category,
+        'page': page.toString(),
+        'per_page': perPage.toString(),
+      },
+    );
+    final response = await http.get(
+      uri,
+      headers: {
+        'Authorization': 'Bearer $token',
+        'Accept': 'application/json',
+      },
+    );
+    if (response.statusCode != 200) {
+      throw Exception('Failed to load $category approvals (${response.statusCode})');
+    }
+    final decoded = jsonDecode(response.body);
+    final data = (decoded is Map && decoded['data'] is Map)
+        ? Map<String, dynamic>.from(decoded['data'] as Map)
+        : (decoded is Map
+            ? Map<String, dynamic>.from(decoded)
+            : <String, dynamic>{});
+
+    final rawRequests = data['requests'];
+    final requests = (rawRequests is List)
+        ? rawRequests
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList()
+        : <Map<String, dynamic>>[];
+
+    final pagination = data['pagination'] is Map
+        ? Map<String, dynamic>.from(data['pagination'] as Map)
+        : <String, dynamic>{
+            'current_page': page,
+            'per_page': perPage,
+            'total': requests.length,
+            'last_page': page,
+          };
+
+    return {
+      'category': data['category']?.toString() ?? category,
+      'requests': requests,
+      'pagination': pagination,
+    };
+  }
+
+  /// 3a. GET /api/notifications/unread-count
+  Future<int> fetchUnreadNotificationCount() async {
+    final token = await getToken();
+    final uri = Uri.parse('$baseUrl/notifications/unread-count');
+    final response = await http.get(
+      uri,
+      headers: {
+        'Authorization': 'Bearer $token',
+        'Accept': 'application/json',
+      },
+    );
+    if (response.statusCode != 200) {
+      throw Exception('Failed to fetch unread count (${response.statusCode})');
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is Map) {
+      final data = decoded['data'];
+      final rawCount = (data is Map ? data['unread_notification_count'] : null) ??
+          decoded['unread_notification_count'];
+      return int.tryParse(rawCount?.toString() ?? '') ?? 0;
+    }
+    return 0;
+  }
+
+  /// 3b. GET /api/notifications?page={page}
+  Future<Map<String, dynamic>> fetchNotifications({int page = 1}) async {
+    final token = await getToken();
+    final uri = Uri.parse('$baseUrl/notifications').replace(
+      queryParameters: {'page': page.toString()},
+    );
+    final response = await http.get(
+      uri,
+      headers: {
+        'Authorization': 'Bearer $token',
+        'Accept': 'application/json',
+      },
+    );
+    if (response.statusCode != 200) {
+      throw Exception('Failed to load notifications (${response.statusCode})');
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map) {
+      return {
+        'notifications': <Map<String, dynamic>>[],
+        'current_page': page,
+        'last_page': page,
+        'unread_notification_count': null,
+      };
+    }
+
+    final root = Map<String, dynamic>.from(decoded);
+    final dynamic rawData = root['data'];
+    List<dynamic> rawList = const [];
+    Map<String, dynamic> paginationSource = root;
+
+    if (rawData is List) {
+      rawList = rawData;
+      if (root['meta'] is Map) {
+        paginationSource = Map<String, dynamic>.from(root['meta'] as Map);
+      } else if (root['pagination'] is Map) {
+        paginationSource = Map<String, dynamic>.from(root['pagination'] as Map);
+      }
+    } else if (rawData is Map) {
+      final dataMap = Map<String, dynamic>.from(rawData);
+      if (dataMap['notifications'] is List) {
+        rawList = dataMap['notifications'] as List;
+      } else if (dataMap['data'] is List) {
+        rawList = dataMap['data'] as List;
+      } else if (dataMap['items'] is List) {
+        rawList = dataMap['items'] as List;
+      }
+
+      if (dataMap['pagination'] is Map) {
+        paginationSource = Map<String, dynamic>.from(dataMap['pagination'] as Map);
+      } else if (dataMap['meta'] is Map) {
+        paginationSource = Map<String, dynamic>.from(dataMap['meta'] as Map);
+      } else {
+        paginationSource = dataMap;
+      }
+    } else if (root['notifications'] is List) {
+      rawList = root['notifications'] as List;
+    }
+
+    final notifications = rawList
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+
+    final int currentPage =
+        int.tryParse(paginationSource['current_page']?.toString() ?? '') ?? page;
+    final int lastPage =
+        int.tryParse(paginationSource['last_page']?.toString() ?? '') ?? currentPage;
+    final dynamic rawUnread =
+        (rawData is Map ? rawData['unread_notification_count'] : null) ??
+            root['unread_notification_count'];
+    final int? unreadCount =
+        rawUnread != null ? int.tryParse(rawUnread.toString()) : null;
+
+    return {
+      'notifications': notifications,
+      'current_page': currentPage,
+      'last_page': lastPage,
+      'unread_notification_count': unreadCount,
+    };
+  }
+
+  /// 3c. POST /api/notifications/{recipientId}/read
+  Future<Map<String, dynamic>> markNotificationRead(int recipientId) async {
+    final token = await getToken();
+    final uri = Uri.parse('$baseUrl/notifications/$recipientId/read');
+    final response = await http.post(
+      uri,
+      headers: {
+        'Authorization': 'Bearer $token',
+        'Accept': 'application/json',
+      },
+    );
+    if (response.statusCode != 200) {
+      throw Exception('Failed to mark notification read (${response.statusCode})');
+    }
+    final decoded = jsonDecode(response.body);
+    return decoded is Map
+        ? Map<String, dynamic>.from(decoded)
+        : <String, dynamic>{};
+  }
+
+  /// 3d. POST /api/notifications/read-all
+  Future<Map<String, dynamic>> markAllNotificationsRead() async {
+    final token = await getToken();
+    final uri = Uri.parse('$baseUrl/notifications/read-all');
+    final response = await http.post(
+      uri,
+      headers: {
+        'Authorization': 'Bearer $token',
+        'Accept': 'application/json',
+      },
+    );
+    if (response.statusCode != 200) {
+      throw Exception('Failed to mark all notifications read (${response.statusCode})');
+    }
+    final decoded = jsonDecode(response.body);
+    return decoded is Map
+        ? Map<String, dynamic>.from(decoded)
+        : <String, dynamic>{};
   }
 
   // 3. Get Leave History List
@@ -980,14 +1343,23 @@ Future<Map<String, dynamic>> calculateExpense(String dateStr) async {
     
     request.fields.addAll(payload);
     
-    // CHANGED: Use fromBytes for Web compatibility
+    // CHANGED: Use fromBytes for Web compatibility with path fallback on mobile
     for (final file in attachments) {
-      if (file.bytes != null) {
+      List<int>? bytes = file.bytes;
+      if (bytes == null && !kIsWeb && file.path != null && file.path!.isNotEmpty) {
+        try {
+          final ioFile = io.File(file.path!);
+          if (ioFile.existsSync()) {
+            bytes = ioFile.readAsBytesSync();
+          }
+        } catch (_) {}
+      }
+      if (bytes != null) {
         request.files.add(
           http.MultipartFile.fromBytes(
             'attachments[]', 
-            file.bytes!, 
-            filename: file.name
+            bytes, 
+            filename: file.name,
           ),
         );
       }
@@ -1006,14 +1378,25 @@ Future<Map<String, dynamic>> calculateExpense(String dateStr) async {
       
       // Ensure the UI passes a PlatformFile here instead of dart:io File
       final bill = item['bill'] as PlatformFile?; 
-      if (bill != null && bill.bytes != null) {
-        request.files.add(
-          http.MultipartFile.fromBytes(
-            'other_bills[$i]', 
-            bill.bytes!, 
-            filename: bill.name
-          ),
-        );
+      if (bill != null) {
+        List<int>? billBytes = bill.bytes;
+        if (billBytes == null && !kIsWeb && bill.path != null && bill.path!.isNotEmpty) {
+          try {
+            final ioFile = io.File(bill.path!);
+            if (ioFile.existsSync()) {
+              billBytes = ioFile.readAsBytesSync();
+            }
+          } catch (_) {}
+        }
+        if (billBytes != null) {
+          request.files.add(
+            http.MultipartFile.fromBytes(
+              'other_bills[$i]', 
+              billBytes, 
+              filename: bill.name,
+            ),
+          );
+        }
       }
     }
     
@@ -1177,7 +1560,7 @@ Future<Map<String, dynamic>> calculateExpense(String dateStr) async {
     throw Exception('Failed to load doctor list');
   }
 
-  // ── Dr-Brand-Map API methods 
+  // ── Dr-Brand-Map API methods (Zorberry)
   Future<List<Map<String, dynamic>>> getDrBrandMapBrands({int? userId}) async {
     final token = await getToken();
     final url = userId != null
@@ -1908,13 +2291,16 @@ Future<void> submitFullMonth(int month, int year) async {
   /// Returns {da_type, da_amount, total_km, road_km, ta_amount, ta_mode, station_type, from_town, to_town}
   Future<Map<String, dynamic>> recalculateOnLastLocation(
       String date, String fromTown, String toTown,
-      {String? nfwType, String? taDirection}) async {
+      {String? nfwType, String? taDirection, List<String>? waypoints}) async {
     final token = await getToken();
     final body = <String, dynamic>{
       'date'      : date,
       'from_town' : fromTown,
       'to_town'   : toTown,
     };
+    if (waypoints != null && waypoints.length >= 2) {
+      body['waypoints'] = waypoints;
+    }
     if (nfwType != null && nfwType.isNotEmpty) {
       body['nfw_type'] = nfwType.toLowerCase();
     }
@@ -2885,15 +3271,26 @@ Future<void> submitFullMonth(int month, int year) async {
       request.fields['amount'] = amount.toString();
     }
 
-    // CHANGED: Use fromBytes for Web compatibility
-    if (bill != null && bill.bytes != null) {
-      request.files.add(
-        http.MultipartFile.fromBytes(
-          'bill', 
-          bill.bytes!, 
-          filename: bill.name
-        )
-      );
+    // CHANGED: Use fromBytes for Web compatibility with path fallback on mobile
+    if (bill != null) {
+      List<int>? billBytes = bill.bytes;
+      if (billBytes == null && !kIsWeb && bill.path != null && bill.path!.isNotEmpty) {
+        try {
+          final ioFile = io.File(bill.path!);
+          if (ioFile.existsSync()) {
+            billBytes = ioFile.readAsBytesSync();
+          }
+        } catch (_) {}
+      }
+      if (billBytes != null) {
+        request.files.add(
+          http.MultipartFile.fromBytes(
+            'bill', 
+            billBytes, 
+            filename: bill.name,
+          ),
+        );
+      }
     }
 
     final streamed = await request.send();
@@ -2905,19 +3302,184 @@ Future<void> submitFullMonth(int month, int year) async {
   }
 
   Future<bool> saveAreaTourPlan(Map<String, dynamic> payload) async {
+    final result = await saveAreaTourPlanWithResult(payload);
+    return result['success'] == true;
+  }
+
+  Future<Map<String, dynamic>> saveAreaTourPlanWithResult(Map<String, dynamic> payload) async {
     try {
       final response = await http.post(
         Uri.parse('$baseUrl/tour-plan/save'),
         headers: await _getHeaders(),
         body: json.encode(payload),
       );
-      return response.statusCode == 200;
+      final decoded = json.decode(response.body);
+      if (response.statusCode == 200) {
+        return {
+          'success': true,
+          'statusCode': 200,
+          'message': decoded['message'] ?? 'Plan Saved Successfully',
+          'data': decoded['data'],
+        };
+      } else {
+        String errMsg = decoded['message'] ?? 'Failed to save plan';
+        if (decoded['errors'] != null && decoded['errors'] is Map) {
+          final errMap = decoded['errors'] as Map;
+          if (errMap['doctor_ids'] is List) {
+            errMsg = (errMap['doctor_ids'] as List).join('\n');
+          }
+        }
+        return {
+          'success': false,
+          'statusCode': response.statusCode,
+          'message': errMsg,
+        };
+      }
     } catch (e) {
       debugPrint("Error saving plan: $e");
-      return false;
+      return {
+        'success': false,
+        'statusCode': 500,
+        'message': e.toString(),
+      };
     }
   }
 
+  Future<Map<String, dynamic>> getDayLockStatus(String date, {int? employeeId}) async {
+    try {
+      String url = '$baseUrl/tour-plan/day-lock-status?date=$date';
+      if (employeeId != null) {
+        url += '&employee_id=$employeeId';
+      }
+      final response = await http.get(
+        Uri.parse(url),
+        headers: await _getHeaders(),
+      );
+      if (response.statusCode == 200) {
+        final decoded = json.decode(response.body);
+        return Map<String, dynamic>.from(decoded['data'] ?? {});
+      }
+    } catch (e) {
+      debugPrint("Error getting day lock status: $e");
+    }
+    return {};
+  }
+
+  Future<List<Map<String, dynamic>>> getAvailableCampaigns({
+    required String date,
+    String? town,
+    int? employeeId,
+  }) async {
+    try {
+      String url = '$baseUrl/tour-plan/campaigns/available?date=$date';
+      if (town != null && town.isNotEmpty) {
+        url += '&town=${Uri.encodeComponent(town)}';
+      }
+      if (employeeId != null) {
+        url += '&employee_id=$employeeId';
+      }
+      final response = await http.get(
+        Uri.parse(url),
+        headers: await _getHeaders(),
+      );
+      if (response.statusCode == 200) {
+        final decoded = json.decode(response.body);
+        final campaigns = decoded['campaigns'];
+        if (campaigns is List) {
+          return List<Map<String, dynamic>>.from(campaigns);
+        }
+      }
+    } catch (e) {
+      debugPrint("Error getting available campaigns: $e");
+    }
+    return [];
+  }
+
+  Future<Map<String, dynamic>> getCampaignEligibleDoctors({
+    required int campaignId,
+    String? search,
+    int? employeeId,
+  }) async {
+    try {
+      String url = '$baseUrl/tour-plan/campaigns/$campaignId/doctors';
+      List<String> queryParams = [];
+      if (search != null && search.isNotEmpty) {
+        queryParams.add('search=${Uri.encodeComponent(search)}');
+      }
+      if (employeeId != null) {
+        queryParams.add('employee_id=$employeeId');
+      }
+      if (queryParams.isNotEmpty) {
+        url += '?${queryParams.join('&')}';
+      }
+      final response = await http.get(
+        Uri.parse(url),
+        headers: await _getHeaders(),
+      );
+      if (response.statusCode == 200) {
+        final decoded = json.decode(response.body);
+        return Map<String, dynamic>.from(decoded);
+      }
+    } catch (e) {
+      debugPrint("Error getting eligible campaign doctors: $e");
+    }
+    return {'doctors': []};
+  }
+
+  Future<Map<String, dynamic>?> getTourDayDetails(String date, {int? employeeId}) async {
+    try {
+      String url = '$baseUrl/tour-plan/day/details?date=$date';
+      if (employeeId != null) {
+        url += '&employee_id=$employeeId';
+      }
+      final response = await http.get(
+        Uri.parse(url),
+        headers: await _getHeaders(),
+      );
+      if (response.statusCode == 200) {
+        final decoded = json.decode(response.body);
+        if (decoded['data'] is Map) {
+          return Map<String, dynamic>.from(decoded['data']);
+        }
+      }
+    } catch (e) {
+      debugPrint("Error getting tour day details: $e");
+    }
+    return null;
+  }
+
+  Future<List<String>> getOnlyNfwActivities() async {
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/nfw/only-nfw'),
+        headers: await _getHeaders(),
+      );
+      if (response.statusCode == 200) {
+        final decoded = json.decode(response.body);
+        final rawData = decoded is Map ? decoded['data'] : decoded;
+        if (rawData is List) {
+          final list = rawData
+              .map<String>((item) {
+                if (item is Map) {
+                  return (item['name'] ??
+                          item['value'] ??
+                          item['activity'] ??
+                          item['title'] ??
+                          '')
+                      .toString();
+                }
+                return item.toString();
+              })
+              .where((s) => s.trim().isNotEmpty)
+              .toList();
+          if (list.isNotEmpty) return list;
+        }
+      }
+    } catch (e) {
+      debugPrint("Error getting only NFW activities: $e");
+    }
+    return [];
+  }
 
   Future<bool> bulkActionAreaPlan({
     required String action, // 'Approved' or 'Rejected'
@@ -3126,11 +3688,35 @@ Future<void> submitFullMonth(int month, int year) async {
   Future<Map<String, dynamic>> getMonthlyAreaPlans(
     DateTime month, {
     int? userId,
+    int? employeeId,
   }) async { 
     try {
       String monthStr = DateFormat('yyyy-MM').format(month);
       // Adjusted to ensure /app/ prefix is used
       String url = '$baseUrl/tour-plan/monthly?month=$monthStr';
+
+      int? empId = employeeId;
+      if (empId == null) {
+        final currentUser = await getUser();
+        if (currentUser != null && currentUser.employeeId > 0) {
+          empId = currentUser.employeeId;
+        } else {
+          final prefs = await SharedPreferences.getInstance();
+          final userString = prefs.getString('user_data');
+          if (userString != null) {
+            try {
+              final map = jsonDecode(userString);
+              if (map is Map) {
+                empId = int.tryParse(map['employee_id']?.toString() ?? map['id']?.toString() ?? '');
+              }
+            } catch (_) {}
+          }
+        }
+      }
+
+      if (empId != null && empId > 0) {
+        url += '&employee_id=$empId';
+      }
       if (userId != null) {
         url += '&user_id=$userId';
       }
@@ -3143,7 +3729,12 @@ Future<void> submitFullMonth(int month, int year) async {
       if (response.statusCode == 200) {
         final resData = json.decode(response.body);
         // Expecting backend to return { "data": { "month_status": "Pending", "plans": {...} } }
-        return Map<String, dynamic>.from(resData['data']);
+        if (resData is Map<String, dynamic>) {
+          final data = resData['data'] ?? resData;
+          if (data is Map<String, dynamic>) {
+            return Map<String, dynamic>.from(data);
+          }
+        }
       }
     } catch (e) {
       debugPrint("Error fetching monthly plans: $e");
@@ -3151,25 +3742,74 @@ Future<void> submitFullMonth(int month, int year) async {
     return {};
   }
 
+ 
+  Future<List<CampaignFieldDefinition>> getCampaignAllFields({
+    bool forceRefresh = false,
+  }) async {
+    if (!forceRefresh && _cachedCampaignFields != null && _cachedCampaignFields!.isNotEmpty) {
+      return _cachedCampaignFields!;
+    }
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/tour-plan/campaigns/all-fields'),
+        headers: await _getHeaders(),
+      );
+      if (response.statusCode == 200) {
+        final resData = json.decode(response.body);
+        final List list = (resData is Map)
+            ? (resData['data'] ?? resData['campaigns'] ?? [])
+            : (resData is List ? resData : []);
+        _cachedCampaignFields = list
+            .whereType<Map<String, dynamic>>()
+            .map((e) => CampaignFieldDefinition.fromJson(e))
+            .toList();
+        return _cachedCampaignFields!;
+      }
+    } catch (e) {
+      debugPrint("Error fetching campaign fields: $e");
+    }
+    return _cachedCampaignFields ?? [];
+  }
+
   // 2. USER SUBMITS ENTIRE MONTH
-  Future<void> submitMonthPlan(DateTime month) async {
+  Future<Map<String, dynamic>> submitMonthPlan(
+    DateTime month, {
+    String? reason,
+  }) async {
+    try {
       String monthStr = DateFormat('yyyy-MM').format(month);
+      final Map<String, dynamic> payload = {
+        'month': monthStr,
+      };
+      if (reason != null && reason.trim().isNotEmpty) {
+        payload['reason'] = reason.trim();
+        payload['force_submit'] = true;
+      }
+
       final response = await http.post(
         Uri.parse('$baseUrl/tour-plan/submit-month'),
         headers: await _getHeaders(),
-        body: json.encode({'month': monthStr}),
+        body: json.encode(payload),
       );
-    
-    try {
+
       final decoded = json.decode(response.body);
-      if (response.statusCode != 200 || decoded['success'] == false) {
-        throw Exception(decoded['message'] ?? 'Failed to submit month plan.');
+      if (decoded is Map<String, dynamic>) {
+        return decoded;
+      } else if (decoded is Map) {
+        return Map<String, dynamic>.from(decoded);
       }
+      return {
+        'success': response.statusCode == 200,
+        'message': response.statusCode == 200
+            ? 'Month Plan Submitted for Approval!'
+            : 'Failed to submit month plan (Status: ${response.statusCode}).',
+      };
     } catch (e) {
-      if (e is FormatException) {
-        throw Exception('Server error: ${response.statusCode}');
-      }
-      rethrow;
+      debugPrint("Error submitting month plan: $e");
+      return {
+        'success': false,
+        'message': e.toString().replaceAll('Exception: ', ''),
+      };
     }
   }
 
@@ -3198,15 +3838,128 @@ Future<void> submitFullMonth(int month, int year) async {
       return false;
     }
   }
-  Future<List<Map<String, dynamic>>> fetchUserAreas({int? userId}) async {
+
+  // 4. FETCH TOUR PLAN CAMPAIGN VALIDATION SUMMARY
+  Future<Map<String, dynamic>> fetchTourPlanCampaignValidation({
+    required int employeeId,
+    required String month, // 'YYYY-MM'
+  }) async {
     try {
-      String url = '$baseUrl/areas';
-      if (userId != null) {
-        url += '?user_id=$userId'; // Pass subordinate ID to Laravel
-      }
-      
+      final url = Uri.parse('$baseUrl/tour-plan/campaign-visits/validate?employee_id=$employeeId&month=$month');
       final response = await http.get(
-        Uri.parse(url),
+        url,
+        headers: await _getHeaders(),
+      );
+
+      final decoded = json.decode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        return decoded;
+      } else if (decoded is Map) {
+        return Map<String, dynamic>.from(decoded);
+      }
+      return {
+        'success': response.statusCode == 200,
+        'message': response.statusCode == 200 ? 'Success' : 'Server error: ${response.statusCode}',
+      };
+    } catch (e) {
+      debugPrint("Error validating campaign visits: $e");
+      return {
+        'success': false,
+        'message': e.toString().replaceAll('Exception: ', ''),
+      };
+    }
+  }
+
+  Future<List<TourPlanReasonItem>> fetchTourPlanReasonItems({
+    required String type,
+    bool forceRefresh = false,
+  }) async {
+    if (!forceRefresh &&
+        _cachedReasonItems.containsKey(type) &&
+        _cachedReasonItems[type]!.isNotEmpty) {
+      return _cachedReasonItems[type]!;
+    }
+    try {
+      final url = Uri.parse('$baseUrl/tour-plan/reasons?type=$type');
+      final response = await http.get(
+        url,
+        headers: await _getHeaders(),
+      );
+
+      if (response.statusCode == 200) {
+        final decoded = json.decode(response.body);
+        final dynamic rawList = (decoded is Map)
+            ? (decoded['data'] ??
+                decoded['reasons'] ??
+                decoded['result'] ??
+                decoded['list'] ??
+                [])
+            : (decoded is List ? decoded : []);
+
+        if (rawList is List) {
+          final List<TourPlanReasonItem> items = [];
+          for (final item in rawList) {
+            if (item is Map) {
+              items.add(TourPlanReasonItem.fromJson(Map<String, dynamic>.from(item)));
+            } else if (item != null) {
+              final s = item.toString().trim();
+              if (s.isNotEmpty) {
+                items.add(TourPlanReasonItem(
+                  id: 0,
+                  reasonType: type,
+                  reasonText: s,
+                  isOther: s.toLowerCase() == 'other',
+                  sortOrder: 0,
+                ));
+              }
+            }
+          }
+          if (items.isNotEmpty) {
+            _cachedReasonItems[type] = items;
+            _cachedTourPlanReasons[type] = items.map((e) => e.reasonText).toList();
+          }
+          return items;
+        }
+      } else {
+        debugPrint("fetchTourPlanReasonItems($type) failed with status: ${response.statusCode}");
+      }
+    } catch (e) {
+      debugPrint("Error fetching tour plan reason items ($type): $e");
+    }
+    return _cachedReasonItems[type] ?? [];
+  }
+
+  Future<List<String>> getTourPlanReasons({
+    required String type,
+    bool forceRefresh = false,
+  }) async {
+    final items = await fetchTourPlanReasonItems(type: type, forceRefresh: forceRefresh);
+    return items.map((e) => e.reasonText).where((s) => s.isNotEmpty).toList();
+  }
+
+  Future<List<Map<String, dynamic>>> fetchUserAreas({
+    int? userId,
+    String? type,
+    String? date,
+  }) async {
+    try {
+      final queryParams = <String, String>{};
+      if (userId != null) {
+        queryParams['user_id'] = userId.toString(); // Pass subordinate ID to Laravel
+      }
+      if (type != null && type.trim().isNotEmpty) {
+        queryParams['type'] = type.trim();
+      }
+      if (date != null && date.trim().isNotEmpty) {
+        queryParams['date'] = date.trim();
+      }
+
+      final uri = Uri.parse('$baseUrl/areas').replace(
+        queryParameters: queryParams.isNotEmpty ? queryParams : null,
+      );
+
+      final response = await http.get(
+        uri,
         headers: await _getHeaders(),
       );
       
@@ -3678,5 +4431,185 @@ Future<void> submitFullMonth(int month, int year) async {
       final err = jsonDecode(response.body);
       throw Exception(err['message'] ?? 'Failed to reject chemist list');
     }
+  }
+
+  // ─── DOCTOR BRAND PRIORITY APIs ──────────────────────────────────────────
+
+  /// 1. GET /api/app/doctor-brand-priority/brands
+  Future<Map<String, dynamic>> getDoctorBrandPriorityBrands({int? userId}) async {
+    final token = await getToken();
+    var uri = Uri.parse('$baseUrl/app/doctor-brand-priority/brands');
+    if (userId != null) {
+      uri = uri.replace(queryParameters: {'user_id': userId.toString()});
+    }
+    final response = await http.get(
+      uri,
+      headers: {
+        'Authorization': 'Bearer $token',
+        'Accept': 'application/json',
+      },
+    );
+    if (response.statusCode == 200) {
+      final decoded = jsonDecode(response.body);
+      return decoded is Map<String, dynamic> ? decoded : Map<String, dynamic>.from(decoded);
+    }
+    throw Exception(_errorMessageFromBody(response.body));
+  }
+
+  /// 2. GET /api/app/doctor-brand-priority/doctors
+  Future<Map<String, dynamic>> getDoctorBrandPriorityDoctors({
+    String? search,
+    String? speciality,
+    String? filter,
+    int? userId,
+  }) async {
+    final token = await getToken();
+    final queryParams = <String, String>{};
+    if (search != null && search.isNotEmpty) queryParams['search'] = search;
+    if (speciality != null && speciality.isNotEmpty) queryParams['speciality'] = speciality;
+    if (filter != null && filter.isNotEmpty) queryParams['filter'] = filter;
+    if (userId != null) queryParams['user_id'] = userId.toString();
+
+    var uri = Uri.parse('$baseUrl/app/doctor-brand-priority/doctors');
+    if (queryParams.isNotEmpty) {
+      uri = uri.replace(queryParameters: queryParams);
+    }
+
+    final response = await http.get(
+      uri,
+      headers: {
+        'Authorization': 'Bearer $token',
+        'Accept': 'application/json',
+      },
+    );
+    if (response.statusCode == 200) {
+      final decoded = jsonDecode(response.body);
+      return decoded is Map<String, dynamic> ? decoded : Map<String, dynamic>.from(decoded);
+    }
+    throw Exception(_errorMessageFromBody(response.body));
+  }
+
+  /// 3. GET /api/app/doctor-brand-priority/doctors/{doctorId}
+  Future<Map<String, dynamic>> getSingleDoctorBrandPriority(int doctorId) async {
+    final token = await getToken();
+    final response = await http.get(
+      Uri.parse('$baseUrl/app/doctor-brand-priority/doctors/$doctorId'),
+      headers: {
+        'Authorization': 'Bearer $token',
+        'Accept': 'application/json',
+      },
+    );
+    if (response.statusCode == 200) {
+      final decoded = jsonDecode(response.body);
+      return decoded is Map<String, dynamic> ? decoded : Map<String, dynamic>.from(decoded);
+    }
+    throw Exception(_errorMessageFromBody(response.body));
+  }
+
+  /// 4. POST /api/app/doctor-brand-priority/doctors/{doctorId}
+  Future<Map<String, dynamic>> saveDoctorBrandPriority(
+    int doctorId,
+    List<Map<String, dynamic>> priorities,
+  ) async {
+    final token = await getToken();
+    final response = await http.post(
+      Uri.parse('$baseUrl/app/doctor-brand-priority/doctors/$doctorId'),
+      headers: {
+        'Authorization': 'Bearer $token',
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: jsonEncode({'priorities': priorities}),
+    );
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      final decoded = jsonDecode(response.body);
+      return decoded is Map<String, dynamic> ? decoded : Map<String, dynamic>.from(decoded);
+    }
+    throw Exception(_errorMessageFromBody(response.body));
+  }
+
+  /// 5. POST /api/app/doctor-brand-priority/doctors/bulk-save
+  Future<Map<String, dynamic>> bulkSaveDoctorBrandPriority(
+    List<Map<String, dynamic>> items,
+  ) async {
+    final token = await getToken();
+    final response = await http.post(
+      Uri.parse('$baseUrl/app/doctor-brand-priority/doctors/bulk-save'),
+      headers: {
+        'Authorization': 'Bearer $token',
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: jsonEncode({'items': items}),
+    );
+    if (response.statusCode == 200 || response.statusCode == 201) {
+      final decoded = jsonDecode(response.body);
+      return decoded is Map<String, dynamic> ? decoded : Map<String, dynamic>.from(decoded);
+    }
+    throw Exception(_errorMessageFromBody(response.body));
+  }
+
+  /// 6. POST /api/app/doctor-brand-priority/submit
+  Future<Map<String, dynamic>> submitDoctorBrandPriority() async {
+    final token = await getToken();
+    final response = await http.post(
+      Uri.parse('$baseUrl/app/doctor-brand-priority/submit'),
+      headers: {
+        'Authorization': 'Bearer $token',
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: jsonEncode({}),
+    );
+    if (response.statusCode == 200) {
+      final decoded = jsonDecode(response.body);
+      return decoded is Map<String, dynamic> ? decoded : Map<String, dynamic>.from(decoded);
+    }
+    throw Exception(_errorMessageFromBody(response.body));
+  }
+
+  /// 7a. POST /api/app/doctor-brand-priority/{userId}/approve
+  Future<Map<String, dynamic>> approveDoctorBrandPriority(int userId) async {
+    final token = await getToken();
+    final response = await http.post(
+      Uri.parse('$baseUrl/app/doctor-brand-priority/$userId/approve'),
+      headers: {
+        'Authorization': 'Bearer $token',
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: jsonEncode({}),
+    );
+    if (response.statusCode == 200) {
+      final decoded = jsonDecode(response.body);
+      return decoded is Map<String, dynamic> ? decoded : Map<String, dynamic>.from(decoded);
+    }
+    throw Exception(_errorMessageFromBody(response.body));
+  }
+
+  /// 7b. POST /api/app/doctor-brand-priority/{userId}/reject
+  Future<Map<String, dynamic>> rejectDoctorBrandPriority(
+    int userId, {
+    String? reason,
+  }) async {
+    final token = await getToken();
+    final bodyData = <String, dynamic>{};
+    if (reason != null && reason.trim().isNotEmpty) {
+      bodyData['reason'] = reason.trim();
+    }
+    final response = await http.post(
+      Uri.parse('$baseUrl/app/doctor-brand-priority/$userId/reject'),
+      headers: {
+        'Authorization': 'Bearer $token',
+        'Accept': 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: jsonEncode(bodyData),
+    );
+    if (response.statusCode == 200) {
+      final decoded = jsonDecode(response.body);
+      return decoded is Map<String, dynamic> ? decoded : Map<String, dynamic>.from(decoded);
+    }
+    throw Exception(_errorMessageFromBody(response.body));
   }
 }

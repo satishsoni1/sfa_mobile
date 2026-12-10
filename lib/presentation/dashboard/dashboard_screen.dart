@@ -1,4 +1,5 @@
 ﻿import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
@@ -16,6 +17,7 @@ import 'package:zforce/presentation/expense/ExpenseSummaryScreen.dart';
 import 'package:zforce/presentation/expense/ExpenseManagerScreen.dart';
 import 'package:zforce/presentation/doctor_brand/doctor_brand_screen.dart';
 import 'package:zforce/presentation/doctor_brand/brand_dr_mapping_screen.dart';
+import 'package:zforce/presentation/doctor_brand/doctor_brand_priority_screen.dart';
 import 'package:zforce/presentation/leave/leave_list_screen.dart';
 import 'package:zforce/presentation/master/data_upload_screen.dart';
 import 'package:zforce/presentation/master/attendance_report_screen.dart';
@@ -62,6 +64,7 @@ import '../../data/models/user_model.dart';
 import '../webview/internal_webview_screen.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'notification_inbox_sheet.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({super.key});
@@ -72,7 +75,7 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen> {
   // --- APP VERSION (Update this manually before every new build) ---
-  static const String CURRENT_APP_VERSION = "1.0.76";
+  static const String CURRENT_APP_VERSION = "1.0.82";
 
   // --- STATE ---
   bool _isCheckedIn = false;
@@ -81,15 +84,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
   bool _isLoadingAction = false;
   bool _isRefreshing = false;
   bool? _attendanceWebDcrAllowed;
+  bool? _canSeeWebOption;
+  bool _isNewJoineeGrace = false;
+  Map<String, dynamic>? _dcrAccess;
 
   // Expense Data
   String _expClaimed = "0";
   String _expPending = "0";
 
-  // DCR Requests (notification inbox)
-  List<Map<String, dynamic>> _dcrRequests = [];
-  bool _isFetchingDcrSheet = false;
+  int _unreadNotificationCount = 0;
+  Map<String, int> _pendingCounts = {};
   bool _toShowSobixo = false;
+  bool _toShowDcrApproval = false;
 
   Timer? _timer;
   String _elapsedTime = "00:00";
@@ -121,21 +127,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
   void _checkInitialDeepLink() {
     if (kIsWeb) {
       final uri = Uri.base;
-      if (uri.queryParameters.containsKey('request_type')) {
-        final reqType = uri.queryParameters['request_type']?.toUpperCase();
-        final empIdStr = uri.queryParameters['employee_id'];
-        
-        if (reqType != null && empIdStr != null) {
-          int? empId = int.tryParse(empIdStr);
-          if (empId != null) {
-            // Re-construct a mock request map to reuse our handler
-            final mockRequest = {
-              'request_type': reqType,
-              'employee_id': empId
-               };
-            _handleRequestClick(mockRequest);
-          }
-        }
+      final reqType = (uri.queryParameters['request_type'] ??
+              uri.queryParameters['category'])
+          ?.toUpperCase()
+          .trim();
+      final empIdStr = uri.queryParameters['employee_id'] ??
+          uri.queryParameters['subordinate_id'] ??
+          uri.queryParameters['user_id'];
+      final planMonth =
+          uri.queryParameters['plan_month'] ?? uri.queryParameters['month'];
+
+      if (reqType != null && reqType.isNotEmpty) {
+        final int? empId =
+            empIdStr != null ? int.tryParse(empIdStr.trim()) : null;
+        final mockRequest = <String, dynamic>{
+          'request_type': reqType,
+          'category': reqType,
+          if (empId != null) 'employee_id': empId,
+          if (planMonth != null && planMonth.isNotEmpty)
+            'plan_month': planMonth,
+        };
+        _handleRequestClick(mockRequest);
       }
     }
   }
@@ -146,11 +158,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     super.dispose();
   }
 
-  /// Shows an in-app SnackBar when an FCM push message arrives while the
-  /// Flutter Web tab is open and focused (foreground message).
-  /// Background messages are handled by the Firebase Messaging Service Worker.
   void _showFcmForegroundSnackbar(RemoteMessage message) {
     if (!mounted) return;
+    _refreshUnreadCount();
     final title = message.notification?.title ?? 'New Notification';
     final body = message.notification?.body ?? '';
     
@@ -160,7 +170,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
         message.data['image'] ??
         message.data['image_url'];
 
-    final String? actionUrl = message.data['url'] ?? message.data['link'];
+    final String? actionUrl =
+        message.data['deep_link'] ?? message.data['url'] ?? message.data['link'];
 
     final overlay = Overlay.of(context);
     late OverlayEntry overlayEntry;
@@ -193,12 +204,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
             child: GestureDetector(
               onTap: () async {
                 dismiss();
-                if (actionUrl != null && actionUrl.isNotEmpty) {
-                  final uri = Uri.parse(actionUrl);
-                  if (await canLaunchUrl(uri)) {
-                    await launchUrl(uri, mode: LaunchMode.externalApplication);
-                  }
-                }
+                await _handleNotificationTap({
+                  if (actionUrl != null && actionUrl.isNotEmpty)
+                    'deep_link': actionUrl,
+                  if (message.data['target_screen'] != null)
+                    'target_screen': message.data['target_screen'],
+                  if (message.data['type'] != null)
+                    'type': message.data['type'],
+                  'data': message.data,
+                });
               },
               onVerticalDragUpdate: (details) {
                 if (details.primaryDelta! < -5) dismiss();
@@ -319,11 +333,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
     try {
       // 1. Parallel Data Fetching
       await Future.wait([
-        // _checkAppVersion(apiService), // Version check is now bundled into _fetchDcrRequests
         reportProvider.fetchTodayData(),
         _fetchAttendance(apiService),
         _fetchExpenseSummary(apiService),
-        _fetchDcrRequests(apiService),
+        _fetchDcrSummary(apiService),
       ]);
     } catch (e) {
       if (mounted) setState(() => _statusText = "Offline");
@@ -410,16 +423,35 @@ class _DashboardScreenState extends State<DashboardScreen> {
       final status = statusData['status'];
       final data = statusData['data'];
       final employee = statusData['employee'];
-      final webDcrAllowed =
-          data is Map<String, dynamic> && data.containsKey('is_web_dcr_allowed')
-          ? _flagEnabled(data['is_web_dcr_allowed'])
-          : (employee is Map<String, dynamic>
-                ? _flagEnabled(employee['is_web_dcr_allowed'])
-                : null);
+
+      bool? readFlag(String key) {
+        if (data is Map && data.containsKey(key) && data[key] != null) {
+          return _flagEnabled(data[key]);
+        }
+        if (employee is Map &&
+            employee.containsKey(key) &&
+            employee[key] != null) {
+          return _flagEnabled(employee[key]);
+        }
+        return null;
+      }
+
+      final webDcrAllowed = readFlag('is_web_dcr_allowed');
+      final canSeeWeb = readFlag('can_see_web_option') ?? webDcrAllowed;
+      final graceActive = readFlag('is_new_joinee_grace');
 
       setState(() {
         if (webDcrAllowed != null) {
           _attendanceWebDcrAllowed = webDcrAllowed;
+        }
+        if (canSeeWeb != null) {
+          _canSeeWebOption = canSeeWeb;
+        }
+        if (graceActive != null) {
+          _isNewJoineeGrace = graceActive;
+        }
+        if (_dcrAccess == null && data is Map) {
+          _dcrAccess = Map<String, dynamic>.from(data);
         }
         if (status == 'Working' || status == 'On Break') {
           _isCheckedIn = true;
@@ -447,59 +479,119 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return value == 1 || value == true || value?.toString() == '1';
   }
 
-  Future<void> _fetchDcrRequests(ApiService api) async {
+  Future<void> _refreshUnreadCount() async {
+    try {
+      final count = await ApiService().fetchUnreadNotificationCount();
+      if (mounted) {
+        setState(() => _unreadNotificationCount = count);
+      }
+    } catch (_) {
+      // Silently keep current badge count
+    }
+  }
+
+  Future<void> _fetchDcrSummary(ApiService api) async {
     try {
       final user = Provider.of<AuthProvider>(context, listen: false).user;
       if (user == null) return;
 
-      // ── Use the enriched endpoint that now bundles version + dcr_access ──
-      final enriched = await api.fetchDcrRequestsEnriched(
+      final summaryRes = await api.fetchDcrSummary(
         employeeId: user.employeeId,
       );
       if (!mounted) return;
 
-      // 1. Extract the requests list for the notification badge (unchanged behaviour)
-      final data = enriched['data'];
-      List<Map<String, dynamic>> requests = [];
-      if (data is Map<String, dynamic>) {
-        final raw = data['requests'];
-        if (raw is List) {
-          requests = raw
-              .whereType<Map>()
-              .map((e) => Map<String, dynamic>.from(e))
-              .toList();
-        }
+      final dynamic rawData = summaryRes['data'];
+      final Map<String, dynamic> data = rawData is Map
+          ? Map<String, dynamic>.from(rawData)
+          : Map<String, dynamic>.from(summaryRes);
 
-        // 2. Extract dcr_access permission flags merged by the server ──────────
-        final dcrAccess = data['dcr_access'];
-        if (dcrAccess is Map<String, dynamic>) {
-          final webAllowed = _flagEnabled(dcrAccess['is_web_dcr_allowed']);
-          if (mounted) {
-            setState(() => _attendanceWebDcrAllowed = webAllowed);
-          }
+      // 1. Extract dcr_access permission flags
+      final dcrAccess = data['dcr_access'];
+      Map<String, dynamic>? dcrMap;
+      bool? webAllowed;
+      bool? canSeeWeb;
+      bool? graceActive;
+      if (dcrAccess is Map) {
+        dcrMap = Map<String, dynamic>.from(dcrAccess);
+        if (dcrMap.containsKey('is_web_dcr_allowed') &&
+            dcrMap['is_web_dcr_allowed'] != null) {
+          webAllowed = _flagEnabled(dcrMap['is_web_dcr_allowed']);
         }
-
-        // 3. Extract version bundled into this response and check for update ──
-        final serverVersion = data['vesion']?.toString()             ??
-            data['version']?.toString();   
-        if (kIsWeb &&
-            serverVersion != null &&
-            serverVersion != CURRENT_APP_VERSION) {
-          if (mounted) _showUpdatePopup();
+        if (dcrMap.containsKey('can_see_web_option') &&
+            dcrMap['can_see_web_option'] != null) {
+          canSeeWeb = _flagEnabled(dcrMap['can_see_web_option']);
+        } else {
+          canSeeWeb = webAllowed;
+        }
+        if (dcrMap.containsKey('is_new_joinee_grace') &&
+            dcrMap['is_new_joinee_grace'] != null) {
+          graceActive = _flagEnabled(dcrMap['is_new_joinee_grace']);
         }
       }
+      if (canSeeWeb == null && data['can_see_web_option'] != null) {
+        canSeeWeb = _flagEnabled(data['can_see_web_option']);
+      }
+      if (graceActive == null && data['is_new_joinee_grace'] != null) {
+        graceActive = _flagEnabled(data['is_new_joinee_grace']);
+      }
 
-      // 4. Extract to_show_sobixo campaign eligibility flag
-      final dynamic sobixoFlag = (data is Map ? data['to_show_sobixo'] : null) ??
-          enriched['to_show_sobixo'];
+      // 2. Extract version and check for web update
+      final serverVersion =
+          data['version']?.toString() ?? data['vesion']?.toString();
+      if (kIsWeb &&
+          serverVersion != null &&
+          serverVersion != CURRENT_APP_VERSION) {
+        if (mounted) _showUpdatePopup();
+      }
+
+      // 3. Extract unread notification count
+      final int unreadCount = int.tryParse(
+            data['unread_notification_count']?.toString() ?? '',
+          ) ??
+          0;
+
+      // 4. Extract category-wise pending_counts
+      final Map<String, int> pendingMap = {};
+      final rawPending = data['pending_counts'];
+      if (rawPending is Map) {
+        rawPending.forEach((k, v) {
+          final parsed = int.tryParse(v?.toString() ?? '');
+          if (parsed != null) {
+            pendingMap[k.toString()] = parsed;
+          }
+        });
+      }
+
+      // 5. Extract feature visibility flags
+      final dynamic sobixoFlag =
+          data['to_show_sobixo'] ?? summaryRes['to_show_sobixo'];
       final bool toShowSobixo = _flagEnabled(sobixoFlag);
 
+      final dynamic dcrApprovalFlag = data['to_show_dcr_approval'] ??
+          (dcrMap?['to_show_dcr_approval']) ??
+          summaryRes['to_show_dcr_approval'];
+      final bool toShowDcrApproval = _flagEnabled(dcrApprovalFlag);
+
       setState(() {
-        _dcrRequests = requests;
+        if (dcrMap != null) {
+          _dcrAccess = dcrMap;
+          if (webAllowed != null) {
+            _attendanceWebDcrAllowed = webAllowed;
+          }
+        }
+        if (canSeeWeb != null) {
+          _canSeeWebOption = canSeeWeb;
+        }
+        if (graceActive != null) {
+          _isNewJoineeGrace = graceActive;
+        }
+        _unreadNotificationCount = unreadCount;
+        _pendingCounts = pendingMap;
         _toShowSobixo = toShowSobixo;
+        _toShowDcrApproval = toShowDcrApproval;
       });
     } catch (_) {
-      // Silently ignore — notification badge simply stays at 0
+      // Silently ignore — existing state stays intact
     }
   }
 
@@ -515,7 +607,6 @@ class _DashboardScreenState extends State<DashboardScreen> {
         _expPending = fmt.format(summary['total_pending'] ?? 0);
       });
     } catch (e) {
-      // Handle silently
     }
   }
 
@@ -581,7 +672,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
          title: 'Joint Work'),
     );
     
-    if (mounted) _fetchDcrRequests(ApiService());
+    if (mounted) _fetchDcrSummary(ApiService());
   }
 
   void _openActionCenter() async {
@@ -604,7 +695,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       arguments: InternalWebViewArgs(url: url, title: 'Action Center'),
     );
 
-    if (mounted) _fetchDcrRequests(ApiService());
+    if (mounted) _fetchDcrSummary(ApiService());
   }
 
   void _openWebLinks() {
@@ -921,55 +1012,31 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+  bool _isTabDcrLocked(Map<String, dynamic>? dcr) {
+    if (dcr == null) return false;
+    final raw = dcr['is_tab_dcr_locked'];
+    return raw == 1 ||
+        raw == true ||
+        raw?.toString().trim() == '1' ||
+        raw?.toString().trim().toLowerCase() == 'true';
+  }
+
   Widget _buildVisitsOverview() {
     final visitCount = Provider.of<ReportProvider>(context).visitCount;
-    final notifCount = _dcrRequests.length;
-    return Row(
-      children: [
-        // ── Visits card (full width, standalone) ─────────────────────────────
-        Expanded(
-          child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: Colors.grey.shade200),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.grey.shade100,
-                  blurRadius: 4,
-                  offset: const Offset(0, 2),
-                ),
-              ],
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                const Icon(Icons.people_outline, color: Colors.blue, size: 22),
-                const SizedBox(height: 6),
-                Text(
-                  '$visitCount',
-                  style: GoogleFonts.poppins(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                Text(
-                  'Visits',
-                  style: GoogleFonts.poppins(fontSize: 11, color: Colors.grey),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(width: 12),
-        // ── Notification bell card (replaces Online timer) ────────────────────
-        Expanded(
-          child: GestureDetector(
-            onTap: _showDcrRequestsSheet,
-            behavior: HitTestBehavior.opaque,
+    final notifCount = _unreadNotificationCount;
+    final pendingTotal = _pendingCounts['total'] ?? 0;
+    final dcr = _dcrAccess;
+    final bool isGrace = _isNewJoineeGrace || _flagEnabled(dcr?['is_new_joinee_grace']);
+    final bool isDcrLocked = !isGrace && _isTabDcrLocked(dcr);
+
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // ── Visits card ─────────────────────────────
+          Expanded(
             child: Container(
-              padding: const EdgeInsets.symmetric(vertical: 16),
+              padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 4),
               decoration: BoxDecoration(
                 color: Colors.white,
                 borderRadius: BorderRadius.circular(16),
@@ -985,75 +1052,523 @@ class _DashboardScreenState extends State<DashboardScreen> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  // Bell with red count badge on top-right
-                  Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Icon(
-                        Icons.notifications_outlined,
-                        color: primaryColor,
-                        size: 26,
-                      ),
-                      if (notifCount > 0)
-                        Positioned(
-                          top: -6,
-                          right: -8,
-                          child: Container(
-                            padding: const EdgeInsets.all(3),
-                            decoration: const BoxDecoration(
-                              color: Colors.red,
-                              shape: BoxShape.circle,
-                            ),
-                            constraints: const BoxConstraints(
-                              minWidth: 16,
-                              minHeight: 16,
-                            ),
-                            child: Text(
-                              '$notifCount',
-                              textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 9,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
+                  const Icon(Icons.people_outline, color: Colors.blue, size: 22),
                   const SizedBox(height: 6),
                   Text(
-                    'Notifications',
-                    textAlign: TextAlign.center,
-                    style: GoogleFonts.poppins(fontSize: 11, color: Colors.grey,
+                    '$visitCount',
+                    style: GoogleFonts.poppins(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
                     ),
                   ),
-                  const SizedBox(height: 4),
-                  if (_isFetchingDcrSheet)
-                    SizedBox(
-                      width: 40,
-                      height: 2,
-                      child: LinearProgressIndicator(
-                        backgroundColor: primaryColor.withOpacity(0.2),
-                        valueColor: AlwaysStoppedAnimation<Color>(primaryColor),
-                      ),
-                    )
-                  else
-                    const SizedBox(height: 2),
+                  Text(
+                    'Visits',
+                    style: GoogleFonts.poppins(fontSize: 11, color: Colors.grey),
+                  ),
                 ],
               ),
             ),
           ),
+          const SizedBox(width: 8),
+
+          // ── DCR Status card (between Visits and Notifications) ─────────────────────
+          Expanded(
+            child: GestureDetector(
+              onTap: _showDcrAccessDetailsSheet,
+              behavior: HitTestBehavior.opaque,
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 4),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: Colors.grey.shade200),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.grey.shade100,
+                      blurRadius: 4,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      !isDcrLocked ? Icons.lock_open_rounded : Icons.lock_outline_rounded,
+                      color: Colors.orange,
+                      size: 22,
+                    ),
+                    const SizedBox(height: 6),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text.rich(
+                        TextSpan(
+                          children: [
+                            TextSpan(
+                              text: "DCR : ",
+                              style: GoogleFonts.poppins(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w500,
+                                color: Colors.black87,
+                              ),
+                            ),
+                            TextSpan(
+                              text: isGrace
+                                  ? "Grace Active"
+                                  : isDcrLocked
+                                      ? "Locked"
+                                      : "Unlocked",
+                              style: GoogleFonts.poppins(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.bold,
+                                color: isDcrLocked
+                                    ? Colors.red.shade700
+                                    : Colors.green.shade700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        "Tap to view details",
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.poppins(
+                          fontSize: 11,
+                          color: Colors.grey,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+
+          // ── Notification bell card ────────────────────
+          Expanded(
+            child: GestureDetector(
+              onTap: _showNotificationInboxSheet,
+              behavior: HitTestBehavior.opaque,
+              child: Container(
+                padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 4),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: Colors.grey.shade200),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.grey.shade100,
+                      blurRadius: 4,
+                      offset: const Offset(0, 2),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    // Bell with red count badge on top-right
+                    Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        Icon(
+                          Icons.notifications_outlined,
+                          color: primaryColor,
+                          size: 24,
+                        ),
+                        if (notifCount > 0)
+                          Positioned(
+                            top: -6,
+                            right: -8,
+                            child: Container(
+                              padding: const EdgeInsets.all(3),
+                              decoration: const BoxDecoration(
+                                color: Colors.red,
+                                shape: BoxShape.circle,
+                              ),
+                              constraints: const BoxConstraints(
+                                minWidth: 16,
+                                minHeight: 16,
+                              ),
+                              child: Text(
+                                '$notifCount',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Notifications',
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.poppins(fontSize: 11, color: Colors.grey),
+                    ),
+                    const SizedBox(height: 2),
+                    if (pendingTotal > 0)
+                      Text(
+                        '$pendingTotal pending',
+                        textAlign: TextAlign.center,
+                        style: GoogleFonts.poppins(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: primaryColor,
+                        ),
+                      )
+                    else
+                      const SizedBox(height: 2),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _formatDateStr(dynamic dateStr) {
+    if (dateStr == null || dateStr.toString().trim().isEmpty) return '--';
+    try {
+      final parsed = DateTime.parse(dateStr.toString().trim());
+      return DateFormat('dd MMM yyyy').format(parsed);
+    } catch (_) {
+      return dateStr.toString();
+    }
+  }
+
+  void _showDcrAccessDetailsSheet() {
+    final dcr = _dcrAccess;
+    final bool isGrace = _isNewJoineeGrace || _flagEnabled(dcr?['is_new_joinee_grace']);
+    final bool isSpecialWeb = _flagEnabled(dcr?['is_special_web_access']);
+    final bool isDcrLocked = !isGrace && _isTabDcrLocked(dcr);
+    final rawMissedDays =
+        dcr?['tab_consecutive_missed_days']?.toString().trim();
+    final String missedDays =
+        (rawMissedDays == null || rawMissedDays.isEmpty) ? '0' : rawMissedDays;
+    final int missedDaysCount = int.tryParse(missedDays) ?? 0;
+    final String fromDate = _formatDateStr(dcr?['web_dcr_allowed_from_date']);
+    final String toDate = _formatDateStr(dcr?['web_dcr_allowed_to_date']);
+    final String rawExpiresAt = (dcr?['web_dcr_expires_at'] ?? '').toString().trim();
+    final String expiryHours = (dcr?['dcr_expiry_after'] ?? '48').toString();
+    final String pendingReqs = (dcr?['pending_dcr_access_requests'] ?? '0').toString();
+
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
-        // ── Online timer card commented out (check-in removed) ────────────────
-        // const SizedBox(width: 12),
-        // _buildSummaryItem(
-        //   'Online',
-        //   _elapsedTime,
-        //   Icons.timer_outlined,
-        //   Colors.orange,
-        // ),
-      ],
+        child: SafeArea(
+          top: false,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+            // Drag handle
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade300,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            // Header row
+            Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: primaryColor.withValues(alpha: 0.1),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(Icons.verified_user_outlined, color: primaryColor, size: 22),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        "DCR Access Details",
+                        style: GoogleFonts.poppins(
+                          fontSize: 16,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.black87,
+                        ),
+                      ),
+                      Text(
+                        "Permission & validity rules",
+                        style: GoogleFonts.poppins(
+                          fontSize: 11,
+                          color: Colors.grey.shade600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.close),
+                  onPressed: () => Navigator.pop(ctx),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            // Quick Status Box (DCR)
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
+              decoration: BoxDecoration(
+                color: !isDcrLocked ? Colors.green.shade50 : Colors.red.shade50,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: !isDcrLocked ? Colors.green.shade200 : Colors.red.shade200,
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    !isDcrLocked ? Icons.check_circle : Icons.lock,
+                    size: 18,
+                    color: !isDcrLocked ? Colors.green.shade700 : Colors.red.shade700,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          "DCR",
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            color: Colors.grey.shade700,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        Text(
+                          isGrace
+                              ? "New Joinee (15-day grace active)"
+                              : !isDcrLocked
+                                  ? "Unlocked"
+                                  : "Locked",
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.bold,
+                            color: !isDcrLocked ? Colors.green.shade800 : Colors.red.shade800,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (isSpecialWeb)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: Colors.purple.shade50,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.purple.shade200),
+                      ),
+                      child: Text(
+                        "Special Web",
+                        style: GoogleFonts.poppins(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.purple.shade800,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            const Divider(height: 1),
+            const SizedBox(height: 12),
+            // Remaining Details List
+            _buildDcrDetailTile(
+              icon: Icons.calendar_month_outlined,
+              iconColor: primaryColor,
+              title: "Web DCR Allowed Window",
+              subtitle: "$fromDate to $toDate",
+            ),
+            if (rawExpiresAt.isNotEmpty && rawExpiresAt != 'null') ...[
+              const SizedBox(height: 10),
+              _buildDcrDetailTile(
+                icon: Icons.schedule_rounded,
+                iconColor: Colors.deepPurple,
+                title: "Web Access Expires At",
+                subtitle: rawExpiresAt,
+              ),
+            ],
+            const SizedBox(height: 10),
+            _buildDcrDetailTile(
+              icon: Icons.timer_outlined,
+              iconColor: Colors.orange.shade700,
+              title: "Web DCR Expiry Window",
+              subtitle: "$expiryHours Hours to submit after visit",
+            ),
+            const SizedBox(height: 10),
+            _buildDcrDetailTile(
+              icon: Icons.hourglass_top_outlined,
+              iconColor: pendingReqs != '0' ? Colors.amber.shade800 : Colors.blue.shade700,
+              title: "Pending Access Requests",
+              subtitle: "$pendingReqs Requests pending approval",
+            ),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Colors.grey.shade50,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: Colors.grey.shade200),
+              ),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(8),
+                    decoration: BoxDecoration(
+                      color: (missedDaysCount > 0
+                              ? Colors.red.shade600
+                              : Colors.grey.shade700)
+                          .withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(
+                      Icons.event_busy_outlined,
+                      color: missedDaysCount > 0
+                          ? Colors.red.shade600
+                          : Colors.grey.shade700,
+                      size: 20,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: "DCR not submitted for : ",
+                            style: GoogleFonts.poppins(
+                              fontSize: 12,
+                              color: Colors.grey.shade700,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          TextSpan(
+                            text: "$missedDays Days",
+                            style: GoogleFonts.poppins(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: missedDaysCount > 0
+                                  ? Colors.red.shade700
+                                  : Colors.black87,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
+            // Unlock Request Shortcut button
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  _navigateTo(const DcrUnlockRequestScreen());
+                },
+                icon: const Icon(Icons.lock_open, size: 18),
+                label: Text(
+                  "Request DCR Unlock / Access",
+                  style: GoogleFonts.poppins(fontWeight: FontWeight.w600, fontSize: 13),
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: primaryColor,
+                  foregroundColor: Colors.white,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  elevation: 0,
+                ),
+              ),
+            ),
+          ],
+        ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDcrDetailTile({
+    required IconData icon,
+    required Color iconColor,
+    required String title,
+    required String subtitle,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.grey.shade50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.grey.shade200),
+      ),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: iconColor.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(icon, color: iconColor, size: 20),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: GoogleFonts.poppins(
+                    fontSize: 11,
+                    color: Colors.grey.shade600,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: GoogleFonts.poppins(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.black87,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1100,36 +1615,137 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  // ── DCR Requests bottom sheet ─────────────────────────────────────────────
-  Future<void> _showDcrRequestsSheet() async {
-    if (_isFetchingDcrSheet) return;
-    setState(() => _isFetchingDcrSheet = true);
+  // ── 2-Tab Notifications & Approvals bottom sheet ──────────────────────────
+  Future<void> _showNotificationInboxSheet() async {
+    final user = Provider.of<AuthProvider>(context, listen: false).user;
+    if (user == null) return;
 
-    // Fetch fresh data every time the bell is tapped
-    await _fetchDcrRequests(ApiService());
-    
-    if (!mounted) return;
-    setState(() => _isFetchingDcrSheet = false);
-
-    showModalBottomSheet(
+    await showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => _DcrRequestsSheet(
-        requests: _dcrRequests,
+      builder: (_) => NotificationInboxSheet(
+        employeeId: user.employeeId,
         primaryColor: primaryColor,
-        onActionTap: (request) {
-          Navigator.pop(context); 
-          _handleRequestClick(request);    
+        initialUnreadCount: _unreadNotificationCount,
+        pendingCounts: _pendingCounts,
+        onUnreadCountChanged: (newCount) {
+          if (mounted) {
+            setState(() => _unreadNotificationCount = newCount);
+          }
         },
+        onApprovalTap: _handleRequestClick,
       ),
     );
   }
 
-  void _handleRequestClick(Map<String, dynamic> request) {
-    final reqType = request['request_type']?.toString().toUpperCase() ?? '';
+  Future<void> _handleNotificationTap(Map<String, dynamic> notif) async {
+    final String deepLink = (notif['deep_link'] ?? '').toString().trim();
+    final String targetScreen =
+        (notif['target_screen'] ?? '').toString().trim();
+    final String type = (notif['type'] ?? '').toString().trim();
+
+    Map<String, dynamic> dataMap = <String, dynamic>{};
+    final dynamic rawData = notif['data'];
+    if (rawData is Map) {
+      dataMap = Map<String, dynamic>.from(rawData);
+    } else if (rawData is String && rawData.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(rawData);
+        if (decoded is Map) {
+          dataMap = Map<String, dynamic>.from(decoded);
+        }
+      } catch (_) {}
+    }
+
+    Uri? deepUri;
+    if (deepLink.isNotEmpty) {
+      deepUri = Uri.tryParse(deepLink);
+    }
+    final Map<String, String> queryParams =
+        deepUri != null ? deepUri.queryParameters : const <String, String>{};
+
+    // Infer category/type from URI path segments if not explicitly in query/data
+    String? pathType;
+    if (deepUri != null && deepUri.pathSegments.isNotEmpty) {
+      final joinedPath = deepUri.pathSegments.join('/').toLowerCase();
+      if (joinedPath.contains('tour-plan') ||
+          joinedPath.contains('tour_plan') ||
+          deepUri.pathSegments.last.toLowerCase() == 'tp') {
+        pathType = 'TP';
+      } else if (joinedPath.contains('expense')) {
+        pathType = 'EXPENSE';
+      } else if (joinedPath.contains('mcl')) {
+        pathType = 'MCL';
+      } else if (joinedPath.contains('chemist')) {
+        pathType = 'CHEMIST_APPROVAL';
+      } else if (joinedPath.contains('sobixo')) {
+        pathType = 'SOBIXO_DR';
+      } else if (joinedPath.contains('brand-dr') ||
+          joinedPath.contains('brand_dr')) {
+        pathType = 'BRAND_DR';
+      } else if (joinedPath.contains('pathfinder') ||
+          joinedPath.contains('brand-pathfinder')) {
+        pathType = 'BRAND_PATHFINDER';
+      } else if (joinedPath.contains('doc-sel') ||
+          joinedPath.contains('doc_sel')) {
+        pathType = 'DOC_SEL';
+      } else if (joinedPath.contains('dcr')) {
+        pathType = 'DCR';
+      } else if (joinedPath.contains('brand-priority') ||
+          joinedPath.contains('brand_priority')) {
+        pathType = 'BRAND_PRIORITY';
+      }
+    }
+
+    final dynamic rawType = dataMap['request_type'] ??
+        dataMap['category'] ??
+        notif['category'] ??
+        queryParams['request_type'] ??
+        queryParams['category'] ??
+        (targetScreen.isNotEmpty ? targetScreen : null) ??
+        pathType ??
+        (type.isNotEmpty ? type : null);
+
+    final dynamic rawEmpId = dataMap['employee_id'] ??
+        dataMap['subordinate_id'] ??
+        dataMap['user_id'] ??
+        notif['employee_id'] ??
+        queryParams['employee_id'] ??
+        queryParams['subordinate_id'] ??
+        queryParams['user_id'];
+
+    final dynamic rawPlanMonth = dataMap['plan_month'] ??
+        dataMap['month'] ??
+        notif['plan_month'] ??
+        queryParams['plan_month'] ??
+        queryParams['month'];
+
+    final String resolvedType = rawType?.toString().toUpperCase().trim() ?? '';
+    final Map<String, dynamic> routePayload = <String, dynamic>{
+      'request_type': resolvedType,
+      'category': resolvedType,
+      if (rawEmpId != null) 'employee_id': rawEmpId,
+      if (rawPlanMonth != null) 'plan_month': rawPlanMonth,
+    };
+
+    final bool handled = _handleRequestClick(routePayload);
+    if (!handled && deepLink.startsWith('http') && deepUri != null) {
+      if (await canLaunchUrl(deepUri)) {
+        await launchUrl(deepUri, mode: LaunchMode.externalApplication);
+      }
+    }
+  }
+
+  bool _handleRequestClick(Map<String, dynamic> request) {
+    final reqType =
+        (request['request_type'] ?? request['category'])
+                ?.toString()
+                .toUpperCase()
+                .trim() ??
+            '';
     final empId = request['employee_id'];
-    
+
     // Convert to int properly if it came back as a string from API
     int? parsedEmpId;
     if (empId is int) {
@@ -1140,45 +1756,68 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
     if (reqType == 'TP' || reqType == 'TOUR_PLAN') {
       final planMonth = request['plan_month']?.toString();
-      _navigateTo(RouteTourPlanScreen(
-        initialSubordinateId: parsedEmpId,
-        autoOpenReviewMonth: true,
-        initialMonth: planMonth,
-      ),
+      _navigateTo(
+        RouteTourPlanScreen(
+          initialSubordinateId: parsedEmpId,
+          autoOpenReviewMonth: true,
+          initialMonth: planMonth,
+        ),
       );
+      return true;
     } else if (reqType == 'EXP' || reqType == 'EXPENSE') {
       final planMonth = request['plan_month']?.toString();
-      _navigateTo(ExpenseManagerScreen(
-        initialEmployeeId: parsedEmpId,
-        initialMonth: planMonth,
-      ),
+      _navigateTo(
+        ExpenseManagerScreen(
+          initialEmployeeId: parsedEmpId,
+          initialMonth: planMonth,
+        ),
       );
+      return true;
     } else if (reqType == 'MCL') {
       _navigateTo(NewDrMasterScreen(initialEmployeeId: parsedEmpId));
+      return true;
     } else if (reqType == 'BRAND' || reqType == 'BRAND_PATHFINDER') {
       _navigateTo(DoctorBrandScreen(initialEmployeeId: parsedEmpId));
+      return true;
     } else if (reqType == 'DOC_SEL') {
       _navigateTo(BbaMainScreen(initialEmployeeId: parsedEmpId));
+      return true;
     } else if (reqType == 'CHEMIST_APPROVAL') {
       _navigateTo(ChemistMainScreen(initialEmployeeId: parsedEmpId));
+      return true;
     } else if (reqType == 'BRAND_DR') {
       _navigateTo(BrandDrMappingScreen(initialEmployeeId: parsedEmpId));
+      return true;
     } else if (reqType == 'SOBIXO_DR') {
       _navigateTo(BrandDrMappingScreen(
         initialEmployeeId: parsedEmpId,
         initialBrandFilter: 'SOBIXO',
         customTitle: 'SOBIXO SPECIAL 3 CAMPAIGN',
       ));
-    } else if (reqType == 'ACTION' || reqType == 'WEB' || reqType == 'TAB') {
+      return true;
+    } else if (reqType == 'BRAND_PRIORITY' ||
+        reqType == 'DOCTOR_BRAND_PRIORITY') {
+      _navigateTo(
+        DoctorBrandPriorityScreen(initialSubordinateId: parsedEmpId),
+      );
+      return true;
+    } else if (reqType == 'DCR' ||
+        reqType == 'ACTION' ||
+        reqType == 'WEB' ||
+        reqType == 'TAB') {
       _openActionCenter();
-    } else {
+      return true;
     }
+    return false;
   }
 
   Widget _buildQuickActions() {
     final user = Provider.of<AuthProvider>(context).user;
-    final canUseWebDcr =
-        _attendanceWebDcrAllowed ?? user?.isWebDcrAllowed ?? false;
+    final canUseWebDcr = _canSeeWebOption ??
+        _attendanceWebDcrAllowed ??
+        user?.canSeeWebOption ??
+        user?.isWebDcrAllowed ??
+        false;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1333,12 +1972,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
           //   Colors.green,
           //   () => _navigateTo(const ManagerJointWorkScreen()),
           // ),
-          _MenuAction(
-            Icons.handshake_outlined,
-            "DCR Approvals \n(Tab + Web)",
-            Colors.blue,
-            _openTabJointWork,
-          ),
+          if (_toShowDcrApproval)
+            _MenuAction(
+              Icons.handshake_outlined,
+              "DCR Approvals \n(Tab + Web)",
+              Colors.blue,
+              _openTabJointWork,
+            ),
           _MenuAction(
             Icons.checklist,
             "Action Center",
@@ -1387,6 +2027,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
             Colors.pink,
             () => _navigateTo(const DoctorBrandScreen()),
           ),
+          // _MenuAction(
+          //   Icons.format_list_numbered_rounded,
+          //   "Dr Brand Prioritisation",
+          //   Colors.deepPurple,
+          //   () => _navigateTo(const DoctorBrandPriorityScreen()),
+          // ),
           _MenuAction(
             Icons.medical_information_outlined,
             "Zorberry Tab Daily Rxn List",
@@ -1405,7 +2051,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
           _MenuAction(
             Icons.medication_outlined,
-            "Campaign Doctor Selection",
+            "Dr. List Selection",
             Colors.purple,
             () => _navigateTo(const BbaMainScreen()),
           ),
@@ -1652,8 +2298,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   void _navigateTo(Widget screen) async {
-      await Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
-      if (mounted) _fetchDcrRequests(ApiService());
+    await Navigator.push(context, MaterialPageRoute(builder: (_) => screen));
+    if (mounted) _fetchDcrSummary(ApiService());
   }
 
   void _showSnack(String msg) => ScaffoldMessenger.of(context).showSnackBar(
@@ -1706,495 +2352,4 @@ class _MenuAction {
   final Color color;
   final VoidCallback onTap;
   _MenuAction(this.icon, this.label, this.color, this.onTap);
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// DCR Requests Bottom Sheet
-// ─────────────────────────────────────────────────────────────────────────────
-class _DcrRequestsSheet extends StatelessWidget {
-  final List<Map<String, dynamic>> requests;
-  final Color primaryColor;
-  final void Function(Map<String, dynamic>) onActionTap;
-
-  const _DcrRequestsSheet({
-    required this.requests,
-    required this.primaryColor,
-    required this.onActionTap,
-  });
-
-  String _formatDateTime(String? iso) {
-    if (iso == null) return '—';
-    try {
-      final dt = DateTime.parse(iso);
-      const months = [
-        '', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-        'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-      ];
-      return '${dt.day} ${months[dt.month]} ${dt.year}';
-    } catch (_) {
-      return iso;
-    }
-  }
-
-  Widget _buildGroupedList(BuildContext context) {
-    final dcrReqs = <Map<String, dynamic>>[];
-    final tpReqs = <Map<String, dynamic>>[];
-    final expReqs = <Map<String, dynamic>>[];
-    final mclReqs = <Map<String, dynamic>>[];
-    final brandReqs = <Map<String, dynamic>>[];
-    final generalReqs = <Map<String, dynamic>>[];
-
-    for (final req in requests) {
-      final cat = req['category']?.toString().toUpperCase() ?? '';
-      final reqType = req['request_type']?.toString().toUpperCase() ?? '';
-
-      if (cat == 'DCR' || ['ACTION', 'WEB', 'TAB'].contains(reqType)) {
-        dcrReqs.add(req);
-      } else if (cat == 'TP' || ['TP', 'TOUR_PLAN'].contains(reqType)) {
-        tpReqs.add(req);
-      } else if (cat == 'EXP' || ['EXP', 'EXPENSE'].contains(reqType)) {
-        expReqs.add(req);
-      } else if (cat == 'MCL' || reqType == 'MCL') {
-        mclReqs.add(req);
-      } else if (cat == 'BRAND' ||
-          cat == 'BRAND_PATHFINDER' ||
-          ['BRAND', 'BRAND_PATHFINDER', 'BRAND_DR', 'SOBIXO_DR', 'DOC_SEL']
-              .contains(reqType)) {
-        brandReqs.add(req);
-      } else {
-        generalReqs.add(req);
-      }
-    }
-
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-      children: [
-        if (dcrReqs.isNotEmpty) _buildSection('DCR Unlocks', dcrReqs),
-        if (tpReqs.isNotEmpty) _buildSection('Tour Plans', tpReqs),
-        if (expReqs.isNotEmpty) _buildSection('Expenses', expReqs),
-        if (mclReqs.isNotEmpty) _buildSection('MCL Updation', mclReqs),
-        if (brandReqs.isNotEmpty) _buildSection('Brand & Campaign', brandReqs),
-        if (generalReqs.isNotEmpty) _buildSection('General', generalReqs),
-      ],
-    );
-  }
-
-  Widget _buildSection(
-    String title,
-    List<Map<String, dynamic>> sectionRequests,
-  ) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
-          child: Row(
-            children: [
-              Text(
-                title,
-                style: GoogleFonts.poppins(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14,
-                  color: primaryColor,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                decoration: BoxDecoration(
-                  color: primaryColor.withOpacity(0.1),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  '${sectionRequests.length} user${sectionRequests.length == 1 ? '' : 's'}',
-                  style: GoogleFonts.poppins(
-                    fontSize: 11,
-                    fontWeight: FontWeight.bold,
-                    color: primaryColor,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        ListView.separated(
-          physics: const NeverScrollableScrollPhysics(),
-          shrinkWrap: true,
-          itemCount: sectionRequests.length,
-          separatorBuilder: (_, __) => const SizedBox(height: 10),
-          itemBuilder: (context, index) {
-            final req = sectionRequests[index];
-            return _DcrRequestCard(
-              request: req,
-              primaryColor: primaryColor,
-              formatDateTime: _formatDateTime,
-              onTap: () => onActionTap(req),
-            );
-          },
-        ),
-        const SizedBox(height: 8),
-      ],
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.of(context).size.height * 0.82,
-      ),
-      decoration: const BoxDecoration(
-        color: Color(0xFFF4F6F9),
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // ── Handle bar ──────────────────────────────────────────────────────
-          Padding(
-            padding: const EdgeInsets.only(top: 12, bottom: 4),
-            child: Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.grey.shade300,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
-          // ── Header ──────────────────────────────────────────────────────────
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(8),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF4A148C).withOpacity(0.10),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Icon(
-                    Icons.notifications_active_outlined,
-                    color: primaryColor,
-                    size: 20,
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Notifications',
-                      style: GoogleFonts.poppins(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 16,
-                        color: Colors.black87,
-                      ),
-                    ),
-                    Text(
-                      '${requests.length} total ${requests.length == 1 ? 'notification' : 'notifications'}',
-                      style: GoogleFonts.poppins(
-                        fontSize: 11,
-                        color: Colors.grey.shade600,
-                      ),
-                    ),
-                  ],
-                ),
-                const Spacer(),
-                IconButton(
-                  icon: const Icon(Icons.close),
-                  onPressed: () => Navigator.pop(context),
-                ),
-              ],
-            ),
-          ),
-          const Divider(height: 1, thickness: 1),
-          // ── List ──────────────────────────────────────────────────────────
-          Flexible(
-            child: requests.isEmpty
-                ? Padding(
-                    padding: const EdgeInsets.all(32),
-                    child: Column(
-                      children: [
-                        Icon(Icons.notifications_none,
-                          size: 52, color: Colors.grey.shade300,
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          'No pending notifications',
-                          style: GoogleFonts.poppins(
-                            color: Colors.grey.shade500,
-                            fontSize: 14,
-                          ),
-                        ),
-                      ],
-                    ),
-                  )
-                : _buildGroupedList(context),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// Single DCR Request Card
-// ─────────────────────────────────────────────────────────────────────────────
-class _DcrRequestCard extends StatelessWidget {
-  final Map<String, dynamic> request;
-  final Color primaryColor;
-  final String Function(String?) formatDateTime;
-  final VoidCallback onTap;
-
-  const _DcrRequestCard({
-    required this.request,
-    required this.primaryColor,
-    required this.formatDateTime,
-    required this.onTap,
-  });
-
-  /// Safe string getter — never crashes on dart2js even if value is JS undefined
-  String _str(String key, [String fallback = '']) {
-    final v = request[key];
-    if (v == null) return fallback;
-    return v.toString();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final rawName = _str('first_name');
-    final rawId   = _str('employee_id');
-    final employeeName = rawName.trim().isNotEmpty ? rawName.trim() : (rawId.trim().isNotEmpty ? rawId.trim() : 'Unknown');
-
-    final requestType = _str('request_type', 'UNKNOWN').toUpperCase();
-    final cat = _str('category').toUpperCase();
-    
-    String typeLabel = 'Notification';
-    Color typeColor = Colors.grey.shade700;
-    Color typeBg = Colors.grey.shade50;
-    IconData typeIcon = Icons.notifications_outlined;
-
-    if (cat == 'DCR' || ['ACTION', 'WEB', 'TAB'].contains(requestType)) {
-      final isWeb = requestType == 'WEB';
-      typeLabel = isWeb ? 'Web DCR Unlock' : 'Tab DCR Unlock';
-      typeColor = isWeb ? Colors.orange.shade700 : Colors.blue.shade700;
-      typeBg = isWeb ? Colors.orange.shade50 : Colors.blue.shade50;
-      typeIcon = isWeb ? Icons.language_outlined : Icons.tablet_android_outlined;
-    } else if (cat == 'TP' || ['TP', 'TOUR_PLAN'].contains(requestType)) {
-      typeLabel = 'Tour Plan Approval';
-      typeColor = Colors.teal.shade700;
-      typeBg = Colors.teal.shade50;
-      typeIcon = Icons.map_outlined;
-    } else if (cat == 'EXP' || ['EXP', 'EXPENSE'].contains(requestType)) {
-      typeLabel = 'Expense Claim';
-      typeColor = Colors.green.shade700;
-      typeBg = Colors.green.shade50;
-      typeIcon = Icons.attach_money;
-    } else if (cat == 'MCL' || requestType == 'MCL') {
-      typeLabel = 'MCL Updation';
-      typeColor = Colors.purple.shade700;
-      typeBg = Colors.purple.shade50;
-      typeIcon = Icons.medical_services_outlined;
-    } else if (cat == 'BRAND' ||
-        cat == 'BRAND_PATHFINDER' ||
-        ['BRAND', 'BRAND_PATHFINDER', 'BRAND_DR', 'SOBIXO_DR', 'DOC_SEL']
-            .contains(requestType)) {
-      typeLabel = requestType == 'DOC_SEL'
-          ? 'Campaign Selection'
-          : requestType == 'BRAND_DR'
-              ? 'Zorberry Rxn List'
-              : requestType == 'SOBIXO_DR'
-                  ? 'SOBIXO Special 3'
-                  : 'Brand Pathfinder';
-      typeColor = Colors.red.shade700;
-      typeBg = Colors.red.shade50;
-      typeIcon = Icons.campaign_outlined;
-    } else {
-      typeLabel = 'General Info';
-    }
-
-    final reason      = _str('request_reason', '—');
-    final requestedAt = formatDateTime(_str('requested_at').isEmpty ? null : _str('requested_at'),
-    );
-
-    final rawFrom = _str('from_date');
-    final rawTo   = _str('to_date');
-    final fromDate = rawFrom.isNotEmpty ? formatDateTime(rawFrom) : null;
-    final toDate   = rawTo.isNotEmpty   ? formatDateTime(rawTo)   : null;
-
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(16),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withOpacity(0.05),
-              blurRadius: 10,
-              offset: const Offset(0, 3),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // ── Card Header ──────────────────────────────────────────────────
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              decoration: BoxDecoration(
-                color: primaryColor.withOpacity(0.04),
-                borderRadius:
-                   const BorderRadius.vertical(top: Radius.circular(16),
-                ),
-              ),
-              child: Row(
-                children: [
-                  CircleAvatar(
-                    radius: 18,
-                    backgroundColor: primaryColor.withOpacity(0.12),
-                    child: Text(
-                      employeeName.isNotEmpty
-                          ? employeeName[0].toUpperCase()
-                          : '?',
-                      style: TextStyle(
-                        color: primaryColor,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      employeeName,
-                      style: GoogleFonts.poppins(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 14,
-                        color: primaryColor,
-                      ),
-                    ),
-                  ),
-                  // Type badge
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: typeBg,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(typeIcon, size: 12, color: typeColor),
-                        const SizedBox(width: 4),
-                        Text(
-                          requestType,
-                          style: GoogleFonts.poppins(
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
-                            color: typeColor,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  // ── Chevron arrow ──────────────────────────────────────────
-                  const SizedBox(width: 6),
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    color: Colors.grey.shade400,
-                    size: 22,
-                  ),
-                ],
-              ),
-            ),
-            // ── Card Body ────────────────────────────────────────────────────
-            Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    typeLabel,
-                    style: GoogleFonts.poppins(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 13,
-                      color: Colors.black87,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  _infoRow(
-                    Icons.comment_outlined,
-                    'Requested Reason',
-                    reason,
-                    Colors.grey.shade700,
-                  ),
-                  if (fromDate != null) ...[
-                    const SizedBox(height: 8),
-                    _infoRow(
-                      Icons.calendar_today_outlined,
-                      'From Date',
-                      fromDate,
-                      Colors.grey.shade700,
-                    ),
-                  ],
-                  if (toDate != null) ...[
-                    const SizedBox(height: 8),
-                    _infoRow(
-                      Icons.event_outlined,
-                      'To Date',
-                      toDate,
-                      Colors.grey.shade700,
-                    ),
-                  ],
-                  const SizedBox(height: 8),
-                  _infoRow(
-                    Icons.access_time_outlined,
-                    'Requested At',
-                    requestedAt,
-                    Colors.grey.shade500,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-
-  Widget _infoRow(IconData icon, String label, String value, Color valueColor) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(icon, size: 14, color: Colors.grey.shade400),
-        const SizedBox(width: 8),
-        SizedBox(
-          width: 110,
-          child: Text(
-            label,
-            style: GoogleFonts.poppins(
-              fontSize: 11,
-              color: Colors.grey.shade500,
-            ),
-          ),
-        ),
-        Expanded(
-          child: Text(
-            value,
-            style: GoogleFonts.poppins(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: valueColor,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
 }

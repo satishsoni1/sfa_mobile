@@ -25,16 +25,34 @@ class _DcrUnlockRequestScreenState extends State<DcrUnlockRequestScreen> {
   bool _isLoadingStatus = true;
   Map<String, dynamic>? _tabStatus;  // data.tab
   Map<String, dynamic>? _webStatus;  // data.web
+  Map<String, dynamic>? _capabilities; // data.capabilities
+  Map<String, dynamic>? _previewWindow; // data.preview_window
+  Map<String, dynamic>? _monthlyTracker; // data.monthly_tracker
+  bool _anyPendingRequest = false;
+  bool _isNewJoineeGrace = false;
+  String? _graceEndDate;
 
   // Submission
   bool _isSubmitting = false;
-  DateTime? _fromDate;
-
-  // to_date is always today's date (sent silently in API, shown as read-only)
-  DateTime? get _toDate =>
-      _fromDate != null ? DateTime.now() : null;
 
   // ── Derived helpers ────────────────────────────────────────────────────────
+  bool _flag(dynamic raw) =>
+      raw == true || raw == 1 || raw?.toString().trim() == '1';
+
+  bool get _canRequestTab {
+    final val = _capabilities?['can_request_tab'];
+    return val != null ? _flag(val) : true;
+  }
+
+  bool get _canRequestWeb {
+    final val = _capabilities?['can_request_web'];
+    return val != null ? _flag(val) : false;
+  }
+
+  bool get _isMiddleCadre =>
+      (_capabilities?['dcr_cadre']?.toString().toUpperCase() == 'MIDDLE') ||
+      (_canRequestTab && _canRequestWeb);
+
   bool get _isTabLocked    => _tabStatus?['locked'] == true;
   bool get _isTabRequested => _tabStatus?['requested'] == true;
   bool get _isWebEnabled   => _webStatus?['enabled'] == true;
@@ -47,10 +65,12 @@ class _DcrUnlockRequestScreenState extends State<DcrUnlockRequestScreen> {
       (_requestType == 'WEB' && _isWebEnabled);
 
   bool get _isPending =>
+      _anyPendingRequest ||
       (_requestType == 'TAB' && _isTabRequested) ||
       (_requestType == 'WEB' && _isWebRequested);
 
-  bool get _isFormDisabled => _isAlreadyActive || _isPending;
+  bool get _isFormDisabled =>
+      _isAlreadyActive || _isPending || (!_canRequestTab && !_canRequestWeb);
 
   // ── Lifecycle ──────────────────────────────────────────────────────────────
   @override
@@ -77,9 +97,38 @@ class _DcrUnlockRequestScreenState extends State<DcrUnlockRequestScreen> {
       final result = await _api.fetchDcrStatus(employeeId: user.employeeId);
       final data = result['data'];
       if (!mounted) return;
+      final Map<String, dynamic>? dataMap =
+          data is Map ? Map<String, dynamic>.from(data) : null;
+      final Map<String, dynamic>? capsMap =
+          (dataMap?['capabilities'] is Map)
+              ? Map<String, dynamic>.from(dataMap!['capabilities'] as Map)
+              : dataMap;
       setState(() {
-        _tabStatus = data is Map ? Map<String, dynamic>.from(data['tab'] ?? {}) : null;
-        _webStatus = data is Map ? Map<String, dynamic>.from(data['web'] ?? {}) : null;
+        _tabStatus = dataMap?['tab'] is Map
+            ? Map<String, dynamic>.from(dataMap!['tab'] as Map)
+            : null;
+        _webStatus = dataMap?['web'] is Map
+            ? Map<String, dynamic>.from(dataMap!['web'] as Map)
+            : null;
+        _capabilities = capsMap;
+        _previewWindow = dataMap?['preview_window'] is Map
+            ? Map<String, dynamic>.from(dataMap!['preview_window'] as Map)
+            : null;
+        _monthlyTracker = dataMap?['monthly_tracker'] is Map
+            ? Map<String, dynamic>.from(dataMap!['monthly_tracker'] as Map)
+            : null;
+        _anyPendingRequest = _flag(dataMap?['any_pending_request']);
+        _isNewJoineeGrace = _flag(
+          capsMap?['is_new_joinee_grace'] ?? dataMap?['is_new_joinee_grace'],
+        );
+        _graceEndDate = dataMap?['grace_end_date']?.toString();
+
+        // Keep selected request type aligned with user's role capabilities
+        if (_canRequestTab && !_canRequestWeb) {
+          _requestType = 'TAB';
+        } else if (!_canRequestTab && _canRequestWeb) {
+          _requestType = 'WEB';
+        }
         _isLoadingStatus = false;
       });
     } catch (_) {
@@ -87,35 +136,9 @@ class _DcrUnlockRequestScreenState extends State<DcrUnlockRequestScreen> {
     }
   }
 
-  // ── Date Picker ────────────────────────────────────────────────────────────
-  Future<void> _pickFromDate() async {
-    final now = DateTime.now();
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: _fromDate ?? now,
-      firstDate: DateTime(now.year - 1),
-      lastDate: DateTime(now.year + 1),
-      builder: (context, child) => Theme(
-        data: Theme.of(context).copyWith(
-          colorScheme: const ColorScheme.light(
-            primary: AppColors.primary,
-            onPrimary: Colors.white,
-          ),
-        ),
-        child: child!,
-      ),
-    );
-    if (picked != null) setState(() => _fromDate = picked);
-  }
-
   // ── Submit ─────────────────────────────────────────────────────────────────
   Future<void> _submit() async {
     if (!_formKey.currentState!.validate()) return;
-
-    if (_requestType == 'WEB' && _fromDate == null) {
-      _showSnack('Please select The Date for Web DCR unlock.', isError: true);
-      return;
-    }
 
     final user = Provider.of<AuthProvider>(context, listen: false).user;
     if (user == null) {
@@ -130,28 +153,30 @@ class _DcrUnlockRequestScreenState extends State<DcrUnlockRequestScreen> {
         requestType: _requestType,
         employeeId: user.employeeId,
         reason: _reasonController.text.trim(),
-        fromDate: _fromDate != null
-            ? DateFormat('yyyy-MM-dd').format(_fromDate!)
-            : null,
-        toDate: _toDate != null
-            ? DateFormat('yyyy-MM-dd').format(_toDate!)
-            : null,
       );
 
       final message = result['message']?.toString() ?? 'Request submitted.';
       final success = result['success'] == true;
+      final resData = result['data'];
+      final bool escalated =
+          resData is Map && _flag(resData['escalated_to_admin']);
 
       if (!mounted) return;
-      _showSnack(message, isError: !success);
+      final displayMsg = escalated && success
+          ? '$message (Escalated to Admin)'
+          : message;
+      _showSnack(displayMsg, isError: !success);
 
       if (success) {
         _reasonController.clear();
-        _fromDate = null;
         // Refresh status to reflect new pending request
         await _loadStatus();
       }
     } catch (e) {
-      if (mounted) _showSnack('Error: $e', isError: true);
+      if (mounted) {
+        final msg = e.toString().replaceFirst('Exception: ', '').trim();
+        _showSnack(msg, isError: true);
+      }
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
@@ -203,54 +228,44 @@ class _DcrUnlockRequestScreenState extends State<DcrUnlockRequestScreen> {
                   children: [
                     // ── Status Banner ─────────────────────────────────────────
                     _buildStatusBanner(),
+                    if (_monthlyTracker != null) ...[
+                      const SizedBox(height: 12),
+                      _buildMonthlyTrackerBanner(),
+                    ],
+                    if (_previewWindow != null && _isTabLocked) ...[
+                      const SizedBox(height: 12),
+                      _buildPreviewWindowCard(),
+                    ],
                     const SizedBox(height: 20),
 
                     // ── Request Type Toggle ───────────────────────────────────
-                    _sectionLabel('Request Type'),
-                    const SizedBox(height: 8),
-                    _buildTypeToggle(),
-                    const SizedBox(height: 24),
+                    if (_canRequestTab || _canRequestWeb) ...[
+                      _sectionLabel('Request Type'),
+                      const SizedBox(height: 8),
+                      _buildTypeToggle(),
+                      const SizedBox(height: 24),
+                    ],
 
-                    // ── Web: From Date and To Date ───────────────────────────
-                    if (_requestType == 'WEB') ...[
-                      _sectionLabel('From Date*'),
-                      const SizedBox(height: 8),
-                      _buildDateField(
-                        label: _fromDate == null
-                            ? 'Select From Date'
-                            : DateFormat('dd MMM yyyy').format(_fromDate!),
-                        icon: Icons.calendar_today_outlined,
-                        onTap: _isFormDisabled ? null : _pickFromDate,
-                      ),
-                      const SizedBox(height: 16),
-                      _sectionLabel('To Date'),
-                      const SizedBox(height: 8),
-                      _buildDateField(
-                        label: _toDate == null
-                            ? '${DateFormat('dd MMM yyyy').format(DateTime.now())}'
-                            : DateFormat('dd MMM yyyy').format(_toDate!),
-                        icon: Icons.lock_outline,
-                        onTap: null, // Disabled, since it's auto-calculated
-                      ),
-                      if (_webStatus?['expiry_after'] != null) ...[
-                        const SizedBox(height: 8),
-                        Row(
-                          children: [
-                            Icon(Icons.info_outline, size: 14, color: Colors.red.shade700),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                'Once approved, Web DCR will be unlocked for ${_webStatus!['expiry_after']} hours.',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 12,
-                                  color: Colors.red.shade700,
-                                ),
+                    // ── Web expiry info note (no manual date picker required) ─
+                    if (_requestType == 'WEB' &&
+                        _webStatus?['expiry_after'] != null) ...[
+                      Row(
+                        children: [
+                          Icon(Icons.info_outline,
+                              size: 14, color: Colors.red.shade700),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              'Once approved, Web DCR will be unlocked for ${_webStatus!['expiry_after']} hours (dates are auto-computed for next 3 working days).',
+                              style: GoogleFonts.poppins(
+                                fontSize: 12,
+                                color: Colors.red.shade700,
                               ),
                             ),
-                          ],
-                        ),
-                      ],
-                      const SizedBox(height: 24),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 20),
                     ],
 
                     // ── Reason ────────────────────────────────────────────────
@@ -358,11 +373,108 @@ class _DcrUnlockRequestScreenState extends State<DcrUnlockRequestScreen> {
 
   // ── Status Banner ──────────────────────────────────────────────────────────
   Widget _buildStatusBanner() {
+    if (_isNewJoineeGrace) {
+      final endInfo = _graceEndDate != null && _graceEndDate!.isNotEmpty
+          ? ' Valid until $_graceEndDate.'
+          : '';
+      return _StatusCard(
+        icon: Icons.verified_outlined,
+        color: Colors.green,
+        title: 'New Joinee (15-day grace active)',
+        subtitle:
+            'Your DCR access is unlocked during the onboarding grace period.$endInfo',
+      );
+    }
+
+    if (_anyPendingRequest && _isMiddleCadre) {
+      final requestInfo =
+          (_tabStatus?['request'] ?? _webStatus?['request']) as Map<String, dynamic>?;
+      final requestedAt = requestInfo?['requested_at'] as String?;
+      final approver = requestInfo?['approver']?.toString() ?? 'the manager';
+      final formatted = _formatDateTime(requestedAt);
+      return _StatusCard(
+        icon: Icons.hourglass_top_rounded,
+        color: Colors.orange,
+        title: 'Pending approval (unlocks both TAB & WEB)',
+        subtitleWidget: RichText(
+          text: TextSpan(
+            style: GoogleFonts.poppins(
+              fontSize: 12,
+              color: Colors.black87,
+              height: 1.5,
+            ),
+            children: [
+              const TextSpan(text: 'Your request made on '),
+              TextSpan(
+                  text: formatted,
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
+              const TextSpan(text: ' is awaiting approval from '),
+              TextSpan(
+                  text: approver,
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
+              const TextSpan(text: '.'),
+            ],
+          ),
+        ),
+      );
+    }
+
     if (_requestType == 'TAB') {
       return _buildTabStatusBanner();
     } else {
       return _buildWebStatusBanner();
     }
+  }
+
+  Widget _buildMonthlyTrackerBanner() {
+    final limit = _monthlyTracker?['limit'] ?? 2;
+    final sent = _monthlyTracker?['sent'] ?? 0;
+    final pending = _monthlyTracker?['pending'] ?? 0;
+    final approved = _monthlyTracker?['approved'] ?? 0;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.grey.shade200),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            'Monthly Requests: $sent / $limit',
+            style: GoogleFonts.poppins(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: Colors.black87,
+            ),
+          ),
+          Text(
+            'Pending: $pending · Approved: $approved',
+            style: GoogleFonts.poppins(
+              fontSize: 11.5,
+              color: Colors.grey.shade600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPreviewWindowCard() {
+    final fromDate = _previewWindow?['from_date']?.toString() ?? '';
+    final toDate = _previewWindow?['to_date']?.toString() ?? '';
+    final days = _previewWindow?['days']?.toString() ?? '3';
+    final bool hasMoreMissed = _flag(_previewWindow?['has_more_missed']);
+    return _StatusCard(
+      icon: Icons.date_range_outlined,
+      color: Colors.blue,
+      title: 'Auto-Unlock Window: $fromDate to $toDate ($days working day(s))',
+      subtitle: hasMoreMissed
+          ? 'You have more than 3 missed working days. After submitting these $days days, raise another unlock request for remaining days.'
+          : 'This working-day window will unlock automatically upon approval.',
+    );
   }
 
   Widget _buildTabStatusBanner() {
@@ -377,7 +489,7 @@ class _DcrUnlockRequestScreenState extends State<DcrUnlockRequestScreen> {
     }
 
     // locked = true & requested = true  →  pending
-    if (_isTabRequested) {
+    if (_isTabRequested || _anyPendingRequest) {
       final requestInfo = _tabStatus?['request'] as Map<String, dynamic>?;
       final requestedAt = requestInfo?['requested_at'] as String?;
       final approver = requestInfo?['approver']?.toString() ?? 'the manager';
@@ -412,16 +524,31 @@ class _DcrUnlockRequestScreenState extends State<DcrUnlockRequestScreen> {
   Widget _buildWebStatusBanner() {
     // enabled = true  →  already enabled
     if (_isWebEnabled) {
+      final fromDate = _webStatus?['from_date']?.toString();
+      final toDate = _webStatus?['to_date']?.toString();
+      final expiresAt = _webStatus?['expires_at']?.toString();
+      final isSpecial = _flag(_webStatus?['is_special']);
+      final windowText = (fromDate != null &&
+              fromDate.isNotEmpty &&
+              toDate != null &&
+              toDate.isNotEmpty)
+          ? ' Active window: $fromDate to $toDate.'
+          : '';
+      final expiryText = (expiresAt != null && expiresAt.isNotEmpty)
+          ? ' Expires at: $expiresAt.'
+          : '';
+      final prefix = isSpecial ? 'Special Web Access (Admin). ' : '';
       return _StatusCard(
         icon: Icons.language,
         color: Colors.green,
         title: 'Web DCR is Already Enabled',
-        subtitle: 'Your Web DCR is currently active. No request needed.',
+        subtitle:
+            '${prefix}Your Web DCR is currently active.$windowText$expiryText',
       );
     }
 
     // enabled = false & requested = true  →  pending
-    if (_isWebRequested) {
+    if (_isWebRequested || _anyPendingRequest) {
       final requestInfo = _webStatus?['request'] as Map<String, dynamic>?;
       final requestedAt = requestInfo?['requested_at'] as String?;
       final approver = requestInfo?['approver']?.toString() ?? 'the manager';
@@ -481,8 +608,9 @@ class _DcrUnlockRequestScreenState extends State<DcrUnlockRequestScreen> {
       ),
       child: Row(
         children: [
-          _toggleOption('TAB', Icons.tablet_android_outlined),
-          _toggleOption('WEB', Icons.language_outlined),
+          if (_canRequestTab)
+            _toggleOption('TAB', Icons.tablet_android_outlined),
+          if (_canRequestWeb) _toggleOption('WEB', Icons.language_outlined),
         ],
       ),
     );
@@ -494,7 +622,6 @@ class _DcrUnlockRequestScreenState extends State<DcrUnlockRequestScreen> {
       child: GestureDetector(
         onTap: () => setState(() {
           _requestType = type;
-          _fromDate = null;
         }),
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
@@ -520,56 +647,6 @@ class _DcrUnlockRequestScreenState extends State<DcrUnlockRequestScreen> {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildDateField({
-    required String label,
-    required IconData icon,
-    required VoidCallback? onTap,
-  }) {
-    final isDisabled = onTap == null;
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
-        decoration: BoxDecoration(
-          color: isDisabled ? Colors.grey.shade100 : Colors.white,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isDisabled ? Colors.grey.shade200 : Colors.grey.shade300,
-          ),
-          boxShadow: isDisabled
-              ? []
-              : [
-                  BoxShadow(
-                    color: Colors.black.withOpacity(0.03),
-                    blurRadius: 6,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
-        ),
-        child: Row(
-          children: [
-            Icon(icon,
-                size: 20,
-                color: isDisabled
-                    ? Colors.grey.shade400
-                    : AppColors.primary),
-            const SizedBox(width: 12),
-            Text(label,
-                style: GoogleFonts.poppins(
-                  fontSize: 14,
-                  color:
-                      isDisabled ? Colors.grey.shade500 : Colors.black87,
-                )),
-            const Spacer(),
-            if (!isDisabled)
-              Icon(Icons.arrow_drop_down, color: Colors.grey.shade400),
-          ],
         ),
       ),
     );

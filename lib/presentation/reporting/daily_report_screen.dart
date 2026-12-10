@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:intl/intl.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../data/models/visit_report.dart';
 import '../../providers/report_provider.dart';
 import 'reporting_screen.dart';
 
@@ -14,6 +15,7 @@ class DailyReportScreen extends StatefulWidget {
 
 class _DailyReportScreenState extends State<DailyReportScreen> {
   DateTime _selectedDate = DateTime.now();
+  final Set<String> _deletingKeys = {};
 
   @override
   void initState() {
@@ -66,6 +68,116 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
         _selectedDate = picked;
       });
       _fetchReportsForDate();
+    }
+  }
+
+  String _reportDeleteKey(VisitReport r) => '${r.doctorId}_${r.id ?? ''}';
+
+  Future<void> _confirmAndDeleteReport(VisitReport r) async {
+    final reportProvider = Provider.of<ReportProvider>(context, listen: false);
+    if (reportProvider.isDaySubmitted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("Cannot delete. Day is already submitted."),
+          backgroundColor: Colors.redAccent,
+        ),
+      );
+      return;
+    }
+
+    final deleteKey = _reportDeleteKey(r);
+    if (_deletingKeys.contains(deleteKey)) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            Icon(Icons.delete_outline_rounded, color: Colors.red.shade600),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                "Delete Visit Report?",
+                style: GoogleFonts.poppins(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 17,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          "Are you sure you want to delete the visit report for ${r.doctorName} on ${DateFormat('dd MMM yyyy').format(_selectedDate)}?",
+          style: GoogleFonts.poppins(fontSize: 13.5, height: 1.4),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(
+              "Cancel",
+              style: GoogleFonts.poppins(color: Colors.grey.shade700),
+            ),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red.shade600,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(
+              "Delete",
+              style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _deletingKeys.add(deleteKey));
+    try {
+      await reportProvider.deleteReport(
+        report: r,
+        date: _selectedDate,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            "Visit report deleted successfully.",
+            style: GoogleFonts.poppins(),
+          ),
+          backgroundColor: Colors.green,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            e.toString().replaceFirst('Exception: ', ''),
+            style: GoogleFonts.poppins(),
+          ),
+          backgroundColor: Colors.red,
+          behavior: SnackBarBehavior.floating,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _deletingKeys.remove(deleteKey));
+      }
     }
   }
 
@@ -213,6 +325,8 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
                       itemBuilder: (context, index) {
                         final r = reports[index];
                         final bool isSubmitted = reportProvider.isDaySubmitted;
+                        final bool isDeletingThis =
+                            _deletingKeys.contains(_reportDeleteKey(r));
 
                         return Card(
                           elevation: 0,
@@ -224,7 +338,9 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
                           ),
                           child: InkWell(
                             borderRadius: BorderRadius.circular(16),
-                            onTap: () {
+                            onTap: isDeletingThis
+                                ? null
+                                : () {
                               if (isSubmitted) {
                                 ScaffoldMessenger.of(context).showSnackBar(
                                   const SnackBar(
@@ -282,24 +398,66 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
                                           ),
                                         ),
                                       ),
-                                      Container(
-                                        padding: const EdgeInsets.all(8),
-                                        decoration: BoxDecoration(
-                                          color: isSubmitted
-                                              ? Colors.grey.shade100
-                                              : Colors.blue.shade50,
-                                          shape: BoxShape.circle,
+                                      if (isSubmitted)
+                                        Container(
+                                          padding: const EdgeInsets.all(8),
+                                          decoration: BoxDecoration(
+                                            color: Colors.grey.shade100,
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: const Icon(
+                                            Icons.lock_outline,
+                                            color: Colors.grey,
+                                            size: 18,
+                                          ),
+                                        )
+                                      else ...[
+                                        Container(
+                                          padding: const EdgeInsets.all(8),
+                                          decoration: BoxDecoration(
+                                            color: Colors.blue.shade50,
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: const Icon(
+                                            Icons.edit_outlined,
+                                            color: Colors.blueAccent,
+                                            size: 18,
+                                          ),
                                         ),
-                                        child: Icon(
-                                          isSubmitted
-                                              ? Icons.lock_outline
-                                              : Icons.edit_outlined,
-                                          color: isSubmitted
-                                              ? Colors.grey
-                                              : Colors.blueAccent,
-                                          size: 18,
+                                        const SizedBox(width: 8),
+                                        InkWell(
+                                          borderRadius:
+                                              BorderRadius.circular(20),
+                                          onTap: isDeletingThis
+                                              ? null
+                                              : () =>
+                                                  _confirmAndDeleteReport(r),
+                                          child: Container(
+                                            padding: const EdgeInsets.all(8),
+                                            decoration: BoxDecoration(
+                                              color: Colors.red.shade50,
+                                              shape: BoxShape.circle,
+                                            ),
+                                            child: isDeletingThis
+                                                ? SizedBox(
+                                                    width: 18,
+                                                    height: 18,
+                                                    child:
+                                                        CircularProgressIndicator(
+                                                      strokeWidth: 2,
+                                                      color:
+                                                          Colors.red.shade600,
+                                                    ),
+                                                  )
+                                                : Icon(
+                                                    Icons
+                                                        .delete_outline_rounded,
+                                                    color: Colors.red.shade600,
+                                                    size: 18,
+                                                  ),
+                                          ),
                                         ),
-                                      ),
+                                      ],
                                     ],
                                   ),
 
@@ -369,14 +527,17 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
                 onPressed: (reports.isEmpty || reportProvider.isDaySubmitted)
                     ? null
                     : () async {
-                        // Show customized dialog returning an integer (null if cancelled, >=0 if confirmed)
-                        int? finalChemistCount = await showDialog<int>(
+                        Map<String, dynamic>? finalChemistResult =
+                            await showDialog<Map<String, dynamic>>(
                           context: context,
                           builder: (ctx) {
                             bool visitedChemist = false;
                             final TextEditingController chemistCountController =
                                 TextEditingController();
+                            final TextEditingController chemistRemarkController =
+                                TextEditingController();
                             String? errorText;
+                            String? remarkErrorText;
 
                             return StatefulBuilder(
                               builder: (context, setDialogState) {
@@ -441,13 +602,17 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
                                                   chemistCountController
                                                       .clear();
                                                   errorText = null;
+                                                } else {
+                                                  chemistRemarkController
+                                                      .clear();
+                                                  remarkErrorText = null;
                                                 }
                                               });
                                             },
                                           ),
                                         ),
 
-                                        // Chemist Count Input (Shown conditionally)
+                                        // Chemist Count Input (Shown when visitedChemist is true)
                                         if (visitedChemist) ...[
                                           const SizedBox(height: 16),
                                           TextField(
@@ -489,6 +654,55 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
                                               }
                                             },
                                           ),
+                                        ]
+                                        // Chemist Reason Input (Compulsory when visitedChemist is false)
+                                        else ...[
+                                          const SizedBox(height: 16),
+                                          TextField(
+                                            controller: chemistRemarkController,
+                                            maxLines: 2,
+                                            decoration: InputDecoration(
+                                              labelText:
+                                                  "Reason for not visiting chemist *",
+                                              labelStyle: GoogleFonts.poppins(
+                                                fontSize: 14,
+                                              ),
+                                              hintText:
+                                                  "Enter reason for no chemist visit...",
+                                              hintStyle: GoogleFonts.poppins(
+                                                fontSize: 12,
+                                                color: Colors.grey.shade400,
+                                              ),
+                                              errorText: remarkErrorText,
+                                              border: OutlineInputBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(12),
+                                              ),
+                                              focusedBorder: OutlineInputBorder(
+                                                borderRadius:
+                                                    BorderRadius.circular(12),
+                                                borderSide: const BorderSide(
+                                                  color: Color(0xFF4A148C),
+                                                  width: 2,
+                                                ),
+                                              ),
+                                              contentPadding:
+                                                  const EdgeInsets.symmetric(
+                                                    horizontal: 16,
+                                                    vertical: 12,
+                                                  ),
+                                              prefixIcon: const Icon(
+                                                Icons.edit_note_outlined,
+                                              ),
+                                            ),
+                                            onChanged: (val) {
+                                              if (remarkErrorText != null) {
+                                                setDialogState(
+                                                  () => remarkErrorText = null,
+                                                );
+                                              }
+                                            },
+                                          ),
                                         ],
                                       ],
                                     ),
@@ -518,9 +732,8 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
                                         ),
                                       ),
                                       onPressed: () {
-                                        int chemistCount = 0;
                                         if (visitedChemist) {
-                                          chemistCount =
+                                          final chemistCount =
                                               int.tryParse(
                                                 chemistCountController.text,
                                               ) ??
@@ -532,9 +745,26 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
                                             });
                                             return;
                                           }
+                                          Navigator.pop(ctx, {
+                                            'chemist_count': chemistCount,
+                                            'chemist_remark': null,
+                                          });
+                                        } else {
+                                          final remark =
+                                              chemistRemarkController.text
+                                                  .trim();
+                                          if (remark.isEmpty) {
+                                            setDialogState(() {
+                                              remarkErrorText =
+                                                  "Please enter reason for not visiting chemists.";
+                                            });
+                                            return;
+                                          }
+                                          Navigator.pop(ctx, {
+                                            'chemist_count': 0,
+                                            'chemist_remark': remark,
+                                          });
                                         }
-                                        // Returns the chemist count (0 if checkbox wasn't checked)
-                                        Navigator.pop(ctx, chemistCount);
                                       },
                                       child: Text(
                                         "Confirm",
@@ -550,14 +780,18 @@ class _DailyReportScreenState extends State<DailyReportScreen> {
                           },
                         );
 
-                        // If the user confirmed the dialog (returned an int instead of null)
-                        if (finalChemistCount != null) {
+                        // If the user confirmed the dialog (returned a map instead of null)
+                        if (finalChemistResult != null) {
+                          final int chemistCount =
+                              finalChemistResult['chemist_count'] as int? ?? 0;
+                          final String? chemistRemark =
+                              finalChemistResult['chemist_remark'] as String?;
+
                           try {
                             await reportProvider.submitDayReports(
                               date: _selectedDate,
-                              chemistCount:
-                                  finalChemistCount ??
-                                  0, // Falls back to 0 if not entered
+                              chemistCount: chemistCount,
+                              chemistRemark: chemistRemark,
                             );
 
                             if (context.mounted) {
