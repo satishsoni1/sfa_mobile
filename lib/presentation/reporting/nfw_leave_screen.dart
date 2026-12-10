@@ -5,6 +5,15 @@ import '../../data/services/api_service.dart';
 
 const Color _kPrimaryTeal = Color(0xFF0B8482);
 
+String _formatLeaveDuration(double duration) {
+  final bool isWhole = duration == duration.roundToDouble();
+  final String numberText = isWhole
+      ? duration.toInt().toString()
+      : duration.toString();
+  final String unit = duration <= 1.0 ? 'day' : 'days';
+  return '$numberText $unit';
+}
+
 class NfwLeaveScreen extends StatefulWidget {
   const NfwLeaveScreen({super.key});
 
@@ -232,9 +241,14 @@ class _NfwLeaveScreenState extends State<NfwLeaveScreen> {
             .toString();
     final String dateRangeText = _formatDateRange(item);
     final String sessionText = _resolveSessionText(item);
+    final double? parsedDuration =
+        double.tryParse(item['duration']?.toString() ?? '');
+    final String durationText =
+        parsedDuration != null ? _formatLeaveDuration(parsedDuration) : '';
     final String subtitleText = [
       if (dateRangeText.isNotEmpty) dateRangeText,
       if (sessionText.isNotEmpty) sessionText,
+      if (durationText.isNotEmpty) durationText,
     ].join(' • ');
 
     return Card(
@@ -450,6 +464,34 @@ class _ApplyNfwLeaveScreenState extends State<ApplyNfwLeaveScreen> {
     );
   }
 
+  double _calculateDuration() {
+    final start = DateTime.utc(_fromDate.year, _fromDate.month, _fromDate.day);
+    final end = DateTime.utc(_toDate.year, _toDate.month, _toDate.day);
+    final int calendarDays = end.difference(start).inDays + 1;
+    if (calendarDays <= 0) return 0.0;
+
+    final String label = _selectedSessionLabel?.trim() ?? '';
+    if (label.isEmpty) {
+      return calendarDays.toDouble();
+    }
+
+    Map<String, dynamic>? selectedSession;
+    for (final s in _sessions) {
+      if ((s['label']?.toString().trim() ?? '') == label) {
+        selectedSession = s;
+        break;
+      }
+    }
+
+    final bool isFullDay = selectedSession?['is_half_day'] == false ||
+        label.toLowerCase().contains('full');
+    if (isFullDay) {
+      return calendarDays.toDouble();
+    }
+
+    return calendarDays - 0.5;
+  }
+
   Future<void> _submit() async {
     if (_selectedLeaveName == null ||
         _selectedSessionLabel == null ||
@@ -478,12 +520,14 @@ class _ApplyNfwLeaveScreenState extends State<ApplyNfwLeaveScreen> {
     setState(() => _isSubmitting = true);
 
     try {
+      final double duration = _calculateDuration();
       await _api.submitNfwLeave(
         fromDate: _fromDate,
         toDate: _toDate,
         reportDate: _reportDate,
         name: _selectedLeaveName!,
         session: _selectedSessionLabel!,
+        duration: duration,
         remarks: _remarksController.text.trim(),
       );
 
@@ -510,11 +554,7 @@ class _ApplyNfwLeaveScreenState extends State<ApplyNfwLeaveScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final int dayCount =
-        DateTime(_toDate.year, _toDate.month, _toDate.day)
-            .difference(DateTime(_fromDate.year, _fromDate.month, _fromDate.day))
-            .inDays +
-        1;
+    final double duration = _calculateDuration();
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -632,7 +672,7 @@ class _ApplyNfwLeaveScreenState extends State<ApplyNfwLeaveScreen> {
                   Align(
                     alignment: Alignment.centerRight,
                     child: Text(
-                      "Duration: $dayCount ${dayCount == 1 ? 'day' : 'days'}",
+                      "Duration: ${_formatLeaveDuration(duration)}",
                       style: GoogleFonts.poppins(
                         fontSize: 12,
                         fontWeight: FontWeight.w500,

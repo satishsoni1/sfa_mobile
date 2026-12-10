@@ -738,6 +738,7 @@ class ApiService {
     required DateTime reportDate,
     required String name,
     required String session,
+    required double duration,
     String remarks = '',
   }) async {
     final token = await getToken();
@@ -754,6 +755,7 @@ class ApiService {
         'report_date': DateFormat('yyyy-MM-dd').format(reportDate),
         'name': name,
         'session': session,
+        'duration': duration,
         'remarks': remarks,
       }),
     );

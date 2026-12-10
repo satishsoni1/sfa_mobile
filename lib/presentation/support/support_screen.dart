@@ -9,8 +9,8 @@ class SupportScreen extends StatelessWidget {
 
   // --- CONFIGURATION ---
   static const String _supportPhone = "+919321962944";
-  static const String _supportEmail = "gstsupport@gmail.com";
-  static const String _supportUrl = "https://crm.globalspace.in/forms/ticket?styled=1";
+  static const String _supportEmail = "auro.support@globalspace.in";
+  static const String _supportUrl = "https://crm.globalspace.in/forms/ticket/auropharma-ltd";
   static const String _helpCenterUrl = "https://auropharma.globalspace.in/help";
 
   void _openInternalWebView(
