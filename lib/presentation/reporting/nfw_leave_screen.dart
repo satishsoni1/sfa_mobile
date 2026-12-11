@@ -11,12 +11,12 @@ enum LeaveHalfSession {
 }
 
 class NfwLeaveSessionOption {
-  final String value;
+  final int id;
   final String label;
   final LeaveHalfSession half;
 
   const NfwLeaveSessionOption({
-    required this.value,
+    required this.id,
     required this.label,
     required this.half,
   });
@@ -26,13 +26,13 @@ class NfwLeaveSessionOption {
     return identical(this, other) ||
         other is NfwLeaveSessionOption &&
             runtimeType == other.runtimeType &&
-            value == other.value &&
+            id == other.id &&
             label == other.label &&
             half == other.half;
   }
 
   @override
-  int get hashCode => Object.hash(value, label, half);
+  int get hashCode => Object.hash(id, label, half);
 }
 
 class NfwLeaveSessionMetadataResult {
@@ -110,6 +110,7 @@ NfwLeaveSessionMetadataResult parseNfwLeaveSessions(dynamic rawSessions) {
   }
 
   final List<NfwLeaveSessionOption> parsed = [];
+  final Set<int> seenIds = {};
   final Set<String> seenLabels = {};
   final Set<LeaveHalfSession> seenHalves = {};
 
@@ -119,6 +120,17 @@ NfwLeaveSessionMetadataResult parseNfwLeaveSessions(dynamic rawSessions) {
         sessions: [],
         errorMessage:
             'Malformed session option received from server. Please retry.',
+      );
+    }
+
+    final int? id = item['id'] is int
+        ? item['id'] as int
+        : int.tryParse(item['id']?.toString().trim() ?? '');
+    if (id == null) {
+      return const NfwLeaveSessionMetadataResult(
+        sessions: [],
+        errorMessage:
+            'A session option is missing a valid id from server. Please retry.',
       );
     }
 
@@ -140,7 +152,9 @@ NfwLeaveSessionMetadataResult parseNfwLeaveSessions(dynamic rawSessions) {
       );
     }
 
-    if (!seenLabels.add(label) || !seenHalves.add(half)) {
+    if (!seenIds.add(id) ||
+        !seenLabels.add(label) ||
+        !seenHalves.add(half)) {
       return const NfwLeaveSessionMetadataResult(
         sessions: [],
         errorMessage:
@@ -150,7 +164,7 @@ NfwLeaveSessionMetadataResult parseNfwLeaveSessions(dynamic rawSessions) {
 
     parsed.add(
       NfwLeaveSessionOption(
-        value: label,
+        id: id,
         label: label,
         half: half,
       ),
@@ -794,8 +808,8 @@ class _ApplyNfwLeaveScreenState extends State<ApplyNfwLeaveScreen> {
         toDate: _toDate,
         reportDate: _reportDate,
         name: _selectedLeaveName!,
-        fromSession: _selectedFromSession!.value,
-        toSession: _selectedToSession!.value,
+        fromSession: _selectedFromSession!.id,
+        toSession: _selectedToSession!.id,
         duration: durationResult.duration!,
         remarks: _remarksController.text.trim(),
       );

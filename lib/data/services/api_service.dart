@@ -737,8 +737,8 @@ class ApiService {
     required DateTime toDate,
     required DateTime reportDate,
     required String name,
-    required String fromSession,
-    required String toSession,
+    required int fromSession,
+    required int toSession,
     required double duration,
     String remarks = '',
   }) async {
