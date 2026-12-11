@@ -689,9 +689,9 @@ class ApiService {
   // --- SEPARATE NFW LEAVE MANAGEMENT ---
   Future<Map<String, dynamic>> getNfwLeaveTypes() async {
     final token = await getToken();
-    final response = await http.get(
+    final response = await _sendGet(
       Uri.parse('$baseUrl/app/nfw-leave/types'),
-      headers: {'Authorization': 'Bearer $token', 'Accept': 'application/json'},
+      {'Authorization': 'Bearer $token', 'Accept': 'application/json'},
     );
 
     if (response.statusCode == 200) {
@@ -713,9 +713,9 @@ class ApiService {
 
   Future<List<dynamic>> getNfwLeaveHistory() async {
     final token = await getToken();
-    final response = await http.get(
+    final response = await _sendGet(
       Uri.parse('$baseUrl/app/nfw-leave/history'),
-      headers: {'Authorization': 'Bearer $token', 'Accept': 'application/json'},
+      {'Authorization': 'Bearer $token', 'Accept': 'application/json'},
     );
 
     if (response.statusCode == 200) {
@@ -737,24 +737,26 @@ class ApiService {
     required DateTime toDate,
     required DateTime reportDate,
     required String name,
-    required String session,
+    required String fromSession,
+    required String toSession,
     required double duration,
     String remarks = '',
   }) async {
     final token = await getToken();
-    final response = await http.post(
+    final response = await _sendPost(
       Uri.parse('$baseUrl/app/nfw-leave/apply'),
-      headers: {
+      {
         'Content-Type': 'application/json',
         'Accept': 'application/json',
         'Authorization': 'Bearer $token',
       },
-      body: jsonEncode({
+      jsonEncode({
         'from_date': DateFormat('yyyy-MM-dd').format(fromDate),
         'to_date': DateFormat('yyyy-MM-dd').format(toDate),
         'report_date': DateFormat('yyyy-MM-dd').format(reportDate),
-        'name': name,
-        'session': session,
+        'leave_type': name,
+        'from_session': fromSession,
+        'to_session': toSession,
         'duration': duration,
         'remarks': remarks,
       }),

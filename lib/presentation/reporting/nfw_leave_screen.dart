@@ -5,6 +5,213 @@ import '../../data/services/api_service.dart';
 
 const Color _kPrimaryTeal = Color(0xFF0B8482);
 
+enum LeaveHalfSession {
+  firstHalf,
+  secondHalf,
+}
+
+class NfwLeaveSessionOption {
+  final String value;
+  final String label;
+  final LeaveHalfSession half;
+
+  const NfwLeaveSessionOption({
+    required this.value,
+    required this.label,
+    required this.half,
+  });
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        other is NfwLeaveSessionOption &&
+            runtimeType == other.runtimeType &&
+            value == other.value &&
+            label == other.label &&
+            half == other.half;
+  }
+
+  @override
+  int get hashCode => Object.hash(value, label, half);
+}
+
+class NfwLeaveSessionMetadataResult {
+  final List<NfwLeaveSessionOption> sessions;
+  final String? errorMessage;
+
+  const NfwLeaveSessionMetadataResult({
+    required this.sessions,
+    this.errorMessage,
+  });
+
+  bool get isValid => errorMessage == null && sessions.length == 2;
+}
+
+class LeaveDurationResult {
+  final double? duration;
+  final String? errorMessage;
+  final bool isIncomplete;
+
+  const LeaveDurationResult._({
+    this.duration,
+    this.errorMessage,
+    this.isIncomplete = false,
+  });
+
+  const LeaveDurationResult.valid(double value)
+      : this._(duration: value);
+
+  const LeaveDurationResult.invalid(String message)
+      : this._(errorMessage: message);
+
+  const LeaveDurationResult.incomplete()
+      : this._(isIncomplete: true);
+
+  bool get isValid =>
+      duration != null && duration! > 0 && errorMessage == null && !isIncomplete;
+}
+
+LeaveHalfSession? _classifyHalfSession(Map<dynamic, dynamic> raw) {
+  final candidates = <String>[
+    raw['code']?.toString() ?? '',
+    raw['half']?.toString() ?? '',
+    raw['period']?.toString() ?? '',
+    raw['session_type']?.toString() ?? '',
+    raw['label']?.toString() ?? '',
+  ];
+  final String combined = candidates
+      .map((c) => c.trim().toLowerCase())
+      .where((c) => c.isNotEmpty)
+      .join(' ');
+
+  if (combined.isEmpty) return null;
+
+  final bool matchesFirst = RegExp(
+    r'\b(first[\s_-]*half|1st[\s_-]*half|fh|morning|am)\b',
+  ).hasMatch(combined);
+  final bool matchesSecond = RegExp(
+    r'\b(second[\s_-]*half|2nd[\s_-]*half|sh|afternoon|pm)\b',
+  ).hasMatch(combined);
+
+  if (matchesFirst == matchesSecond) {
+    return null;
+  }
+
+  return matchesFirst ? LeaveHalfSession.firstHalf : LeaveHalfSession.secondHalf;
+}
+
+NfwLeaveSessionMetadataResult parseNfwLeaveSessions(dynamic rawSessions) {
+  if (rawSessions is! List || rawSessions.isEmpty) {
+    return const NfwLeaveSessionMetadataResult(
+      sessions: [],
+      errorMessage:
+          'Session options are missing from the server response. Please retry.',
+    );
+  }
+
+  final List<NfwLeaveSessionOption> parsed = [];
+  final Set<String> seenLabels = {};
+  final Set<LeaveHalfSession> seenHalves = {};
+
+  for (final item in rawSessions) {
+    if (item is! Map) {
+      return const NfwLeaveSessionMetadataResult(
+        sessions: [],
+        errorMessage:
+            'Malformed session option received from server. Please retry.',
+      );
+    }
+
+    final String label = item['label']?.toString().trim() ?? '';
+    if (label.isEmpty) {
+      return const NfwLeaveSessionMetadataResult(
+        sessions: [],
+        errorMessage:
+            'A session option is missing its label from server. Please retry.',
+      );
+    }
+
+    final LeaveHalfSession? half = _classifyHalfSession(item);
+    if (half == null) {
+      return NfwLeaveSessionMetadataResult(
+        sessions: const [],
+        errorMessage:
+            'Unrecognized session option "$label". Expected First Half and Second Half sessions.',
+      );
+    }
+
+    if (!seenLabels.add(label) || !seenHalves.add(half)) {
+      return const NfwLeaveSessionMetadataResult(
+        sessions: [],
+        errorMessage:
+            'Duplicate or conflicting session options received from server.',
+      );
+    }
+
+    parsed.add(
+      NfwLeaveSessionOption(
+        value: label,
+        label: label,
+        half: half,
+      ),
+    );
+  }
+
+  if (!seenHalves.contains(LeaveHalfSession.firstHalf) ||
+      !seenHalves.contains(LeaveHalfSession.secondHalf)) {
+    return const NfwLeaveSessionMetadataResult(
+      sessions: [],
+      errorMessage:
+          'Both First Half and Second Half sessions must be provided by server.',
+    );
+  }
+
+  parsed.sort((a, b) => a.half.index.compareTo(b.half.index));
+  return NfwLeaveSessionMetadataResult(sessions: parsed);
+}
+
+LeaveDurationResult calculateNfwLeaveDuration({
+  required DateTime fromDate,
+  required DateTime toDate,
+  required NfwLeaveSessionOption? fromSession,
+  required NfwLeaveSessionOption? toSession,
+}) {
+  final start = DateTime.utc(fromDate.year, fromDate.month, fromDate.day);
+  final end = DateTime.utc(toDate.year, toDate.month, toDate.day);
+
+  if (end.isBefore(start)) {
+    return const LeaveDurationResult.invalid(
+      'To Date cannot be before From Date.',
+    );
+  }
+
+  if (fromSession == null || toSession == null) {
+    return const LeaveDurationResult.incomplete();
+  }
+
+  final int inclusiveCalendarDays = end.difference(start).inDays + 1;
+
+  if (inclusiveCalendarDays == 1 &&
+      fromSession.half == LeaveHalfSession.secondHalf &&
+      toSession.half == LeaveHalfSession.firstHalf) {
+    return const LeaveDurationResult.invalid(
+      'On the same date, Second Half to First Half is invalid.',
+    );
+  }
+
+  final double duration = inclusiveCalendarDays -
+      (fromSession.half == LeaveHalfSession.secondHalf ? 0.5 : 0.0) -
+      (toSession.half == LeaveHalfSession.firstHalf ? 0.5 : 0.0);
+
+  if (duration <= 0) {
+    return const LeaveDurationResult.invalid(
+      'Leave duration must be greater than 0.',
+    );
+  }
+
+  return LeaveDurationResult.valid(duration);
+}
+
 String _formatLeaveDuration(double duration) {
   final bool isWhole = duration == duration.roundToDouble();
   final String numberText = isWhole
@@ -12,6 +219,55 @@ String _formatLeaveDuration(double duration) {
       : duration.toString();
   final String unit = duration <= 1.0 ? 'day' : 'days';
   return '$numberText $unit';
+}
+
+String _resolveSingleSessionValue(
+  dynamic rawValue,
+  Map<int, String> sessionLabelsById,
+) {
+  if (rawValue == null) return '';
+  final String trimmed = rawValue.toString().trim();
+  if (trimmed.isEmpty) return '';
+  final int? sessionId = int.tryParse(trimmed);
+  if (sessionId != null) {
+    return sessionLabelsById[sessionId] ?? 'Session $sessionId';
+  }
+  return trimmed;
+}
+
+String formatNfwLeaveHistorySession(
+  dynamic item,
+  Map<int, String> sessionLabelsById,
+) {
+  if (item is! Map) return '';
+
+  final String fromLabel = _resolveSingleSessionValue(
+    item['from_session_label'] ??
+        item['from_session_name'] ??
+        item['from_session'],
+    sessionLabelsById,
+  );
+  final String toLabel = _resolveSingleSessionValue(
+    item['to_session_label'] ?? item['to_session_name'] ?? item['to_session'],
+    sessionLabelsById,
+  );
+
+  if (fromLabel.isNotEmpty && toLabel.isNotEmpty) {
+    return '$fromLabel → $toLabel';
+  }
+  if (fromLabel.isNotEmpty) {
+    return 'From: $fromLabel';
+  }
+  if (toLabel.isNotEmpty) {
+    return 'To: $toLabel';
+  }
+
+  final dynamic explicitLegacy = item['session_label'] ?? item['session_name'];
+  if (explicitLegacy != null && explicitLegacy.toString().trim().isNotEmpty) {
+    return explicitLegacy.toString().trim();
+  }
+
+  return _resolveSingleSessionValue(item['session'], sessionLabelsById);
 }
 
 class NfwLeaveScreen extends StatefulWidget {
@@ -55,7 +311,7 @@ class _NfwLeaveScreenState extends State<NfwLeaveScreen> {
         for (final s in rawSessions) {
           if (s is Map) {
             final int? id = int.tryParse(s['id']?.toString() ?? '');
-            final String label = s['label']?.toString() ?? '';
+            final String label = s['label']?.toString().trim() ?? '';
             if (id != null && label.isNotEmpty) {
               sessionMap[id] = label;
             }
@@ -82,7 +338,9 @@ class _NfwLeaveScreenState extends State<NfwLeaveScreen> {
   void _navigateToAddScreen() async {
     final bool? result = await Navigator.push(
       context,
-      MaterialPageRoute(builder: (_) => const ApplyNfwLeaveScreen()),
+      MaterialPageRoute(
+        builder: (_) => const ApplyNfwLeaveScreen(),
+      ),
     );
 
     if (result == true) {
@@ -128,17 +386,7 @@ class _NfwLeaveScreenState extends State<NfwLeaveScreen> {
   }
 
   String _resolveSessionText(dynamic item) {
-    final explicit = item['session_label'] ?? item['session_name'];
-    if (explicit != null && explicit.toString().trim().isNotEmpty) {
-      return explicit.toString().trim();
-    }
-    final rawSession = item['session'];
-    if (rawSession == null) return '';
-    final int? sessionId = int.tryParse(rawSession.toString());
-    if (sessionId != null) {
-      return _sessionLabelsById[sessionId] ?? 'Session $sessionId';
-    }
-    return rawSession.toString().trim();
+    return formatNfwLeaveHistorySession(item, _sessionLabelsById);
   }
 
   @override
@@ -307,11 +555,15 @@ class _NfwLeaveScreenState extends State<NfwLeaveScreen> {
                   if (subtitleText.isNotEmpty) ...[
                     const SizedBox(height: 4),
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Icon(
-                          Icons.date_range_outlined,
-                          size: 14,
-                          color: Colors.grey,
+                        const Padding(
+                          padding: EdgeInsets.only(top: 2),
+                          child: Icon(
+                            Icons.date_range_outlined,
+                            size: 14,
+                            color: Colors.grey,
+                          ),
                         ),
                         const SizedBox(width: 4),
                         Expanded(
@@ -371,10 +623,12 @@ class _ApplyNfwLeaveScreenState extends State<ApplyNfwLeaveScreen> {
   DateTime _toDate = DateTime.now();
 
   List<Map<String, dynamic>> _leaveTypes = [];
-  List<Map<String, dynamic>> _sessions = [];
+  List<NfwLeaveSessionOption> _sessions = [];
   String? _selectedLeaveName;
-  String? _selectedSessionLabel;
+  NfwLeaveSessionOption? _selectedFromSession;
+  NfwLeaveSessionOption? _selectedToSession;
 
+  int _metaVersion = 0;
   bool _isLoadingMeta = true;
   bool _isSubmitting = false;
   String? _metaError;
@@ -403,27 +657,56 @@ class _ApplyNfwLeaveScreenState extends State<ApplyNfwLeaveScreen> {
       final rawSessions = data['sessions'];
 
       final types = <Map<String, dynamic>>[];
+      final seenTypeNames = <String>{};
       if (rawTypes is List) {
         for (final t in rawTypes) {
           if (t is Map) {
-            types.add(Map<String, dynamic>.from(t));
+            final name = t['name']?.toString().trim() ?? '';
+            if (name.isNotEmpty && seenTypeNames.add(name)) {
+              types.add(Map<String, dynamic>.from(t));
+            }
           }
         }
       }
 
-      final sessions = <Map<String, dynamic>>[];
-      if (rawSessions is List) {
-        for (final s in rawSessions) {
-          if (s is Map) {
-            sessions.add(Map<String, dynamic>.from(s));
-          }
-        }
+      if (types.isEmpty) {
+        if (!mounted) return;
+        setState(() {
+          _leaveTypes = [];
+          _sessions = [];
+          _selectedLeaveName = null;
+          _selectedFromSession = null;
+          _selectedToSession = null;
+          _metaVersion++;
+          _metaError =
+              'No leave types available from the server. Please retry.';
+        });
+        return;
+      }
+
+      final sessionsResult = parseNfwLeaveSessions(rawSessions);
+      if (!sessionsResult.isValid) {
+        if (!mounted) return;
+        setState(() {
+          _leaveTypes = types;
+          _sessions = [];
+          _selectedLeaveName = null;
+          _selectedFromSession = null;
+          _selectedToSession = null;
+          _metaVersion++;
+          _metaError = sessionsResult.errorMessage;
+        });
+        return;
       }
 
       if (!mounted) return;
       setState(() {
         _leaveTypes = types;
-        _sessions = sessions;
+        _sessions = sessionsResult.sessions;
+        _selectedLeaveName = null;
+        _selectedFromSession = null;
+        _selectedToSession = null;
+        _metaVersion++;
       });
     } catch (e) {
       if (!mounted) return;
@@ -464,55 +747,41 @@ class _ApplyNfwLeaveScreenState extends State<ApplyNfwLeaveScreen> {
     );
   }
 
-  double _calculateDuration() {
-    final start = DateTime.utc(_fromDate.year, _fromDate.month, _fromDate.day);
-    final end = DateTime.utc(_toDate.year, _toDate.month, _toDate.day);
-    final int calendarDays = end.difference(start).inDays + 1;
-    if (calendarDays <= 0) return 0.0;
-
-    final String label = _selectedSessionLabel?.trim() ?? '';
-    if (label.isEmpty) {
-      return calendarDays.toDouble();
-    }
-
-    Map<String, dynamic>? selectedSession;
-    for (final s in _sessions) {
-      if ((s['label']?.toString().trim() ?? '') == label) {
-        selectedSession = s;
-        break;
-      }
-    }
-
-    final bool isFullDay = selectedSession?['is_half_day'] == false ||
-        label.toLowerCase().contains('full');
-    if (isFullDay) {
-      return calendarDays.toDouble();
-    }
-
-    return calendarDays - 0.5;
+  LeaveDurationResult _calculateDuration() {
+    return calculateNfwLeaveDuration(
+      fromDate: _fromDate,
+      toDate: _toDate,
+      fromSession: _selectedFromSession,
+      toSession: _selectedToSession,
+    );
   }
 
   Future<void> _submit() async {
-    if (_selectedLeaveName == null ||
-        _selectedSessionLabel == null ||
-        _selectedSessionLabel!.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text("Please select leave type and session"),
-          backgroundColor: Colors.red,
-        ),
+    if (_isSubmitting) return;
+
+    if (_metaError != null || _leaveTypes.isEmpty || _sessions.isEmpty) {
+      _showValidationError(
+        _metaError ?? 'Leave metadata is not loaded. Please retry.',
       );
       return;
     }
 
-    if (_toDate.isBefore(
-      DateTime(_fromDate.year, _fromDate.month, _fromDate.day),
-    )) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text("To date cannot be before From date"),
-          backgroundColor: Colors.red,
-        ),
+    if (_selectedLeaveName == null || _selectedLeaveName!.trim().isEmpty) {
+      _showValidationError('Please select a leave type.');
+      return;
+    }
+
+    if (_selectedFromSession == null || _selectedToSession == null) {
+      _showValidationError(
+        'Please select both From Date Session and To Date Session.',
+      );
+      return;
+    }
+
+    final LeaveDurationResult durationResult = _calculateDuration();
+    if (!durationResult.isValid) {
+      _showValidationError(
+        durationResult.errorMessage ?? 'Invalid leave dates or sessions.',
       );
       return;
     }
@@ -520,14 +789,14 @@ class _ApplyNfwLeaveScreenState extends State<ApplyNfwLeaveScreen> {
     setState(() => _isSubmitting = true);
 
     try {
-      final double duration = _calculateDuration();
       await _api.submitNfwLeave(
         fromDate: _fromDate,
         toDate: _toDate,
         reportDate: _reportDate,
         name: _selectedLeaveName!,
-        session: _selectedSessionLabel!,
-        duration: duration,
+        fromSession: _selectedFromSession!.value,
+        toSession: _selectedToSession!.value,
+        duration: durationResult.duration!,
         remarks: _remarksController.text.trim(),
       );
 
@@ -543,18 +812,24 @@ class _ApplyNfwLeaveScreenState extends State<ApplyNfwLeaveScreen> {
     } catch (e) {
       if (mounted) {
         final msg = e.toString().replaceFirst('Exception: ', '');
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(msg), backgroundColor: Colors.red),
-        );
+        _showValidationError(msg);
       }
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
   }
 
+  void _showValidationError(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(message), backgroundColor: Colors.red),
+      );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final double duration = _calculateDuration();
+    final LeaveDurationResult durationResult = _calculateDuration();
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -609,87 +884,15 @@ class _ApplyNfwLeaveScreenState extends State<ApplyNfwLeaveScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _buildLabel("Report Date"),
-                  _buildDateField(
-                    date: _reportDate,
-                    format: 'dd MMMM yyyy',
-                    isReadOnly: true,
-                  ),
-                  const SizedBox(height: 24),
-
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _buildLabel("From Date", isRequired: true),
-                            _buildDateField(
-                              date: _fromDate,
-                              format: 'dd MMM yyyy',
-                              onTap: () async {
-                                final picked = await _pickDate(
-                                  initialDate: _fromDate,
-                                );
-                                if (picked != null) {
-                                  setState(() {
-                                    _fromDate = picked;
-                                    if (_toDate.isBefore(picked)) {
-                                      _toDate = picked;
-                                    }
-                                  });
-                                }
-                              },
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _buildLabel("To Date", isRequired: true),
-                            _buildDateField(
-                              date: _toDate,
-                              format: 'dd MMM yyyy',
-                              onTap: () async {
-                                final picked = await _pickDate(
-                                  initialDate: _toDate,
-                                  firstDate: _fromDate,
-                                );
-                                if (picked != null) {
-                                  setState(() => _toDate = picked);
-                                }
-                              },
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: Text(
-                      "Duration: ${_formatLeaveDuration(duration)}",
-                      style: GoogleFonts.poppins(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: _kPrimaryTeal,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-
                   _buildLabel("Leave Type", isRequired: true),
                   DropdownButtonFormField<String>(
+                    key: ValueKey('leave_type_$_metaVersion'),
                     initialValue: _selectedLeaveName,
                     isExpanded: true,
                     decoration: _inputDecoration("Select Leave Type"),
                     items: _leaveTypes.map((type) {
-                      final String name = type['name']?.toString() ?? '';
-                      final String code = type['code']?.toString() ?? '';
+                      final String name = type['name']?.toString().trim() ?? '';
+                      final String code = type['code']?.toString().trim() ?? '';
                       return DropdownMenuItem<String>(
                         value: name,
                         child: Text(
@@ -700,27 +903,54 @@ class _ApplyNfwLeaveScreenState extends State<ApplyNfwLeaveScreen> {
                     }).toList(),
                     onChanged: (val) => setState(() => _selectedLeaveName = val),
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 20),
 
-                  _buildLabel("Session", isRequired: true),
-                  DropdownButtonFormField<String>(
-                    initialValue: _selectedSessionLabel,
-                    isExpanded: true,
-                    decoration: _inputDecoration("Select Session"),
-                    items: _sessions.map((session) {
-                      final String label = session['label']?.toString() ?? '';
-                      return DropdownMenuItem<String>(
-                        value: label,
-                        child: Text(
-                          label,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      );
-                    }).toList(),
-                    onChanged: (val) =>
-                        setState(() => _selectedSessionLabel = val),
+                  _buildEndpointSection(
+                    dateLabel: 'From Date',
+                    date: _fromDate,
+                    onPickDate: () async {
+                      final picked = await _pickDate(initialDate: _fromDate);
+                      if (picked != null) {
+                        setState(() {
+                          _fromDate = picked;
+                          if (_toDate.isBefore(picked)) {
+                            _toDate = picked;
+                          }
+                        });
+                      }
+                    },
+                    sessionLabel: 'From Date Session',
+                    sessionHint: 'Select From Session',
+                    sessionFieldKey: ValueKey('from_session_$_metaVersion'),
+                    selectedSession: _selectedFromSession,
+                    onSessionChanged: (val) =>
+                        setState(() => _selectedFromSession = val),
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 16),
+
+                  _buildEndpointSection(
+                    dateLabel: 'To Date',
+                    date: _toDate,
+                    onPickDate: () async {
+                      final picked = await _pickDate(
+                        initialDate: _toDate,
+                        firstDate: _fromDate,
+                      );
+                      if (picked != null) {
+                        setState(() => _toDate = picked);
+                      }
+                    },
+                    sessionLabel: 'To Date Session',
+                    sessionHint: 'Select To Session',
+                    sessionFieldKey: ValueKey('to_session_$_metaVersion'),
+                    selectedSession: _selectedToSession,
+                    onSessionChanged: (val) =>
+                        setState(() => _selectedToSession = val),
+                  ),
+                  const SizedBox(height: 16),
+
+                  _buildDurationSummary(durationResult),
+                  const SizedBox(height: 20),
 
                   _buildLabel("Remarks"),
                   TextField(
@@ -728,7 +958,7 @@ class _ApplyNfwLeaveScreenState extends State<ApplyNfwLeaveScreen> {
                     maxLines: 3,
                     decoration: _inputDecoration("Describe reason / details..."),
                   ),
-                  const SizedBox(height: 32),
+                  const SizedBox(height: 28),
 
                   SizedBox(
                     width: double.infinity,
@@ -758,46 +988,172 @@ class _ApplyNfwLeaveScreenState extends State<ApplyNfwLeaveScreen> {
     );
   }
 
-  Widget _buildDateField({
+  Widget _buildEndpointSection({
+    required String dateLabel,
     required DateTime date,
-    required String format,
-    VoidCallback? onTap,
-    bool isReadOnly = false,
+    required VoidCallback onPickDate,
+    required String sessionLabel,
+    required String sessionHint,
+    required Key sessionFieldKey,
+    required NfwLeaveSessionOption? selectedSession,
+    required ValueChanged<NfwLeaveSessionOption?> onSessionChanged,
   }) {
-    final content = _buildInputContainer(
-      backgroundColor: isReadOnly ? Colors.grey.shade100 : null,
+    final Widget dateWidget = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildLabel(dateLabel, isRequired: true),
+        _buildDateField(
+          date: date,
+          format: 'dd MMM yyyy',
+          onTap: onPickDate,
+        ),
+      ],
+    );
+
+    final Widget sessionWidget = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildLabel(sessionLabel, isRequired: true),
+        DropdownButtonFormField<NfwLeaveSessionOption>(
+          key: sessionFieldKey,
+          initialValue: selectedSession,
+          isExpanded: true,
+          decoration: _inputDecoration(sessionHint),
+          items: _sessions.map((session) {
+            return DropdownMenuItem<NfwLeaveSessionOption>(
+              value: session,
+              child: Text(
+                session.label,
+                overflow: TextOverflow.ellipsis,
+              ),
+            );
+          }).toList(),
+          onChanged: onSessionChanged,
+        ),
+      ],
+    );
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.grey.shade50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.grey.shade200),
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (constraints.maxWidth >= 500) {
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(flex: 5, child: dateWidget),
+                const SizedBox(width: 12),
+                Expanded(flex: 6, child: sessionWidget),
+              ],
+            );
+          }
+
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              dateWidget,
+              const SizedBox(height: 14),
+              sessionWidget,
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildDurationSummary(LeaveDurationResult result) {
+    final Color bgColor;
+    final Color borderColor;
+    final Color textColor;
+    final IconData icon;
+    final String text;
+
+    if (result.errorMessage != null) {
+      bgColor = Colors.red.shade50;
+      borderColor = Colors.red.shade200;
+      textColor = Colors.red.shade800;
+      icon = Icons.error_outline;
+      text = result.errorMessage!;
+    } else if (result.isValid) {
+      bgColor = _kPrimaryTeal.withValues(alpha: 0.08);
+      borderColor = _kPrimaryTeal.withValues(alpha: 0.3);
+      textColor = _kPrimaryTeal;
+      icon = Icons.schedule;
+      text = 'Duration: ${_formatLeaveDuration(result.duration!)}';
+    } else {
+      bgColor = Colors.grey.shade100;
+      borderColor = Colors.grey.shade300;
+      textColor = Colors.grey.shade700;
+      icon = Icons.info_outline;
+      text = 'Select From and To sessions to calculate duration';
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: borderColor),
+      ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(
-            Icons.calendar_today,
-            color: isReadOnly ? Colors.grey.shade600 : _kPrimaryTeal,
-            size: 18,
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(icon, size: 18, color: textColor),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 8),
           Expanded(
             child: Text(
-              DateFormat(format).format(date),
-              style: TextStyle(
-                fontSize: 14,
-                color: isReadOnly ? Colors.grey.shade700 : Colors.black87,
+              text,
+              style: GoogleFonts.poppins(
+                fontSize: 13,
+                fontWeight: result.isValid ? FontWeight.w600 : FontWeight.w500,
+                color: textColor,
               ),
-              overflow: TextOverflow.ellipsis,
             ),
           ),
-          if (isReadOnly)
-            Icon(Icons.lock_outline, color: Colors.grey.shade500, size: 16),
         ],
       ),
     );
+  }
 
-    if (isReadOnly || onTap == null) {
-      return content;
-    }
-
+  Widget _buildDateField({
+    required DateTime date,
+    required String format,
+    required VoidCallback onTap,
+  }) {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
-      child: content,
+      child: _buildInputContainer(
+        child: Row(
+          children: [
+            const Icon(
+              Icons.calendar_today,
+              color: _kPrimaryTeal,
+              size: 18,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                DateFormat(format).format(date),
+                style: const TextStyle(
+                  fontSize: 14,
+                  color: Colors.black87,
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -828,14 +1184,11 @@ class _ApplyNfwLeaveScreenState extends State<ApplyNfwLeaveScreen> {
     );
   }
 
-  Widget _buildInputContainer({
-    required Widget child,
-    Color? backgroundColor,
-  }) {
+  Widget _buildInputContainer({required Widget child}) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
       decoration: BoxDecoration(
-        color: backgroundColor,
+        color: Colors.white,
         border: Border.all(color: Colors.grey.shade400),
         borderRadius: BorderRadius.circular(8),
       ),
@@ -845,6 +1198,8 @@ class _ApplyNfwLeaveScreenState extends State<ApplyNfwLeaveScreen> {
 
   InputDecoration _inputDecoration(String hint) {
     return InputDecoration(
+      filled: true,
+      fillColor: Colors.white,
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       hintText: hint,
