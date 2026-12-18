@@ -6,14 +6,16 @@ import '../../data/services/api_service.dart';
 class DoctorPriorityEditorScreen extends StatefulWidget {
   final MclDoctorPriority doctor;
   final List<BrandPriorityBrand> availableBrands;
-  final int minRequiredBrands;
+  final int? minRequiredBrands;
+  final ScheduleOptions? scheduleOptions;
   final bool isReadOnly;
 
   const DoctorPriorityEditorScreen({
     super.key,
     required this.doctor,
     required this.availableBrands,
-    this.minRequiredBrands = 8,
+    this.minRequiredBrands,
+    this.scheduleOptions,
     this.isReadOnly = false,
   });
 
@@ -26,29 +28,371 @@ class _DoctorPriorityEditorScreenState
     extends State<DoctorPriorityEditorScreen> {
   static const Color _purple = Color(0xFF4A148C);
   static const Color _plum = Color(0xFF6A1B9A);
+  static const List<String> _fallbackDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
   late List<DoctorPriorityItem> _priorities;
+  late List<BrandPriorityBrand> _doctorBrands;
+  late List<String> _pathfinderBrands;
+  int? _minRequiredBrands;
+  int? _corePrioritySlots;
+  ScheduleOptions? _scheduleOptions;
   late final List<String> _initialClusters;
+
+  final Set<String> _selectedDays = {};
+  bool _isDayWise = false;
+  String? _commonTimeSlot;
+  final Map<String, String> _dayWiseTimes = {};
+
+  String _initialDaysKey = '';
+  bool _initialIsDayWise = false;
+  String _initialCommonTime = '';
+  String _initialDayWiseKey = '';
+
+  late bool _isScheduleExpanded;
+  int _dropdownResetTick = 0;
   bool _isSaving = false;
 
   @override
   void initState() {
     super.initState();
+    _doctorBrands = List<BrandPriorityBrand>.from(widget.availableBrands);
+    _pathfinderBrands = List<String>.from(widget.doctor.pathfinderBrands);
+    _minRequiredBrands = widget.minRequiredBrands;
+    _corePrioritySlots = widget.doctor.corePrioritySlots ?? widget.minRequiredBrands;
+    _scheduleOptions = widget.scheduleOptions ?? widget.doctor.scheduleOptions;
+
+    _applyParsedSchedule(
+      widget.doctor.preferredCallDays,
+      widget.doctor.preferredCallTime,
+      updateInitialSnapshot: true,
+    );
+    _isScheduleExpanded = !widget.isReadOnly && !_isScheduleValid;
+
     _priorities = widget.doctor.priorities
         .map((p) => DoctorPriorityItem(
               priorityRank: p.priorityRank,
               brandCluster: p.brandCluster,
               brandName: p.brandName,
+              priorityLabel: p.priorityLabel,
+              isPathfinder: p.isPathfinder,
+              isCampaign: p.isCampaign,
+              slotType: p.slotType,
+              isNonPathfinderCcd: p.isNonPathfinderCcd,
+              campaignDayPromoted: p.campaignDayPromoted,
             ))
         .toList();
     _reindexPriorities();
     _initialClusters = _priorities
         .map((p) => p.brandCluster.trim().toLowerCase())
         .toList();
+    _loadDoctorContext();
+  }
+
+  Future<void> _loadDoctorContext() async {
+    try {
+      final results = await Future.wait([
+        ApiService()
+            .getDoctorBrandPriorityBrands(doctorId: widget.doctor.doctorId)
+            .catchError((_) => <String, dynamic>{}),
+        ApiService()
+            .getSingleDoctorBrandPriority(widget.doctor.doctorId)
+            .catchError((_) => <String, dynamic>{}),
+      ]);
+
+      final brandPoolResp = results[0];
+      final doctorResp = results[1];
+      if (!mounted) return;
+
+      final poolData = brandPoolResp['data'];
+      final rawBrands = poolData is Map ? poolData['brands'] : null;
+      final loadedBrands = (rawBrands is List)
+          ? rawBrands
+              .whereType<Map>()
+              .map((b) => BrandPriorityBrand.fromJson(Map<String, dynamic>.from(b)))
+              .toList()
+          : <BrandPriorityBrand>[];
+      final poolMin = poolData is Map
+          ? int.tryParse(poolData['min_required_brands']?.toString() ?? '')
+          : null;
+
+      final docPayload = doctorResp['data'] is Map
+          ? Map<String, dynamic>.from(doctorResp['data'] as Map)
+          : (doctorResp.containsKey('doctor_id') ? doctorResp : null);
+      final freshDoc =
+          docPayload != null ? MclDoctorPriority.fromJson(docPayload) : null;
+      final rawSched = (docPayload != null ? docPayload['schedule_options'] : null) ??
+          doctorResp['schedule_options'];
+      final freshSched = rawSched is Map
+          ? ScheduleOptions.fromJson(Map<String, dynamic>.from(rawSched))
+          : freshDoc?.scheduleOptions;
+
+      setState(() {
+        if (loadedBrands.isNotEmpty) {
+          _doctorBrands = loadedBrands;
+        }
+        if (poolMin != null && poolMin > 0) {
+          _minRequiredBrands = poolMin;
+        }
+        if (freshSched != null) {
+          _scheduleOptions = freshSched;
+        }
+        if (freshDoc != null) {
+          if (freshDoc.pathfinderBrands.isNotEmpty) {
+            _pathfinderBrands = freshDoc.pathfinderBrands;
+          }
+          if (freshDoc.corePrioritySlots != null &&
+              freshDoc.corePrioritySlots! > 0) {
+            _corePrioritySlots = freshDoc.corePrioritySlots!;
+          }
+          if (!_hasScheduleUnsavedChanges) {
+            final daysToApply = freshDoc.preferredCallDays ?? widget.doctor.preferredCallDays;
+            final timeToApply = freshDoc.preferredCallTime ?? widget.doctor.preferredCallTime;
+            _applyParsedSchedule(
+              daysToApply,
+              timeToApply,
+              updateInitialSnapshot: true,
+            );
+          } else {
+            _normalizeCurrentSlots();
+          }
+        } else if (freshSched != null) {
+          _normalizeCurrentSlots();
+        }
+      });
+    } catch (_) {
+      // Keep constructor fallback values silently for Cycle-1 / offline resilience
+    }
+  }
+
+  List<String> get _availableDays {
+    final opts = _scheduleOptions;
+    if (opts != null && opts.days.isNotEmpty) return opts.days;
+    return _fallbackDays;
+  }
+
+  List<TimeSlotOption> get _timeSlots => _scheduleOptions?.timeSlots ?? const [];
+
+  bool get _allowDayWiseSlots => _scheduleOptions?.allowDayWiseSlots ?? true;
+
+  static const String _pickCustomTimeSentinel = '__pick_custom_time__';
+
+  TimeOfDay _parseCustomInitialTime(String? raw) {
+    final s = (raw ?? '').trim();
+    final match = RegExp(r'^(\d{1,2}):(\d{2})\s*(AM|PM)?$', caseSensitive: false)
+        .firstMatch(s);
+    if (match != null) {
+      var h = int.tryParse(match.group(1) ?? '') ?? 11;
+      final m = int.tryParse(match.group(2) ?? '') ?? 0;
+      final ap = (match.group(3) ?? '').toUpperCase();
+      if (ap == 'PM' && h < 12) h += 12;
+      if (ap == 'AM' && h == 12) h = 0;
+      return TimeOfDay(hour: h.clamp(0, 23), minute: m.clamp(0, 59));
+    }
+    return const TimeOfDay(hour: 11, minute: 0);
+  }
+
+  String _formatTimeOfDay12h(TimeOfDay t) {
+    final hour = t.hourOfPeriod == 0 ? 12 : t.hourOfPeriod;
+    final minute = t.minute.toString().padLeft(2, '0');
+    final period = t.period == DayPeriod.am ? 'AM' : 'PM';
+    return '$hour:$minute $period';
+  }
+
+  Future<void> _pickCustomAvailabilityTime({String? day}) async {
+    if (widget.isReadOnly) return;
+    final current = day != null ? _dayWiseTimes[day] : _commonTimeSlot;
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _parseCustomInitialTime(current),
+      helpText: day != null
+          ? 'Doctor availability time ($day)'
+          : 'Doctor availability time',
+    );
+    if (picked == null || !mounted) return;
+    final formatted = _formatTimeOfDay12h(picked);
+    setState(() {
+      if (day != null) {
+        _dayWiseTimes[day] = formatted;
+      } else {
+        _commonTimeSlot = formatted;
+      }
+    });
+  }
+
+  String _canonicalDay(String raw) {
+    final lower = raw.trim().toLowerCase();
+    for (final d in _availableDays) {
+      if (d.toLowerCase() == lower) return d;
+    }
+    return raw.trim();
+  }
+
+  String? _resolveSlotValue(String? raw) {
+    if (raw == null) return null;
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    final matched = _scheduleOptions?.findMatchingSlot(trimmed);
+    return matched != null ? matched.value : trimmed;
+  }
+
+  void _normalizeCurrentSlots() {
+    if (_commonTimeSlot != null) {
+      _commonTimeSlot = _resolveSlotValue(_commonTimeSlot);
+    }
+    final keys = _dayWiseTimes.keys.toList();
+    for (final k in keys) {
+      final resolved = _resolveSlotValue(_dayWiseTimes[k]);
+      if (resolved != null) {
+        _dayWiseTimes[k] = resolved;
+      }
+    }
+  }
+
+  void _applyParsedSchedule(
+    String? daysRaw,
+    String? timeRaw, {
+    bool updateInitialSnapshot = false,
+  }) {
+    _selectedDays.clear();
+    _dayWiseTimes.clear();
+    _commonTimeSlot = null;
+    _isDayWise = false;
+
+    if (daysRaw != null && daysRaw.trim().isNotEmpty) {
+      for (final token in daysRaw.split(',')) {
+        final c = _canonicalDay(token);
+        if (c.isNotEmpty) _selectedDays.add(c);
+      }
+    }
+
+    final cleanTime = timeRaw?.trim() ?? '';
+    if (cleanTime.isNotEmpty) {
+      final looksDayWise = cleanTime.contains('|') ||
+          RegExp(r'^(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\s*:', caseSensitive: false)
+              .hasMatch(cleanTime);
+      if (looksDayWise) {
+        _isDayWise = true;
+        for (final part in cleanTime.split('|')) {
+          final seg = part.trim();
+          final colonIdx = seg.indexOf(':');
+          if (colonIdx > 0) {
+            final dayPart = _canonicalDay(seg.substring(0, colonIdx));
+            final slotPart = _resolveSlotValue(seg.substring(colonIdx + 1));
+            if (dayPart.isNotEmpty) {
+              _selectedDays.add(dayPart);
+              if (slotPart != null && slotPart.isNotEmpty) {
+                _dayWiseTimes[dayPart] = slotPart;
+              }
+            }
+          }
+        }
+      } else {
+        _isDayWise = false;
+        _commonTimeSlot = _resolveSlotValue(cleanTime);
+      }
+    }
+
+    if (updateInitialSnapshot) {
+      _initialDaysKey = _buildDaysKey();
+      _initialIsDayWise = _isDayWise;
+      _initialCommonTime = (_commonTimeSlot ?? '').trim();
+      _initialDayWiseKey = _buildDayWiseKey();
+    }
+  }
+
+  List<String> get _orderedSelectedDays {
+    final result = <String>[];
+    for (final d in _availableDays) {
+      if (_selectedDays.contains(d)) result.add(d);
+    }
+    for (final d in _selectedDays) {
+      if (!result.contains(d)) result.add(d);
+    }
+    return result;
+  }
+
+  String _buildDaysKey() => _orderedSelectedDays.join(',');
+
+  String _buildDayWiseKey() => _orderedSelectedDays
+      .map((d) => '$d:${(_dayWiseTimes[d] ?? '').trim()}')
+      .join('|');
+
+  bool get _hasScheduleUnsavedChanges {
+    if (_buildDaysKey() != _initialDaysKey) return true;
+    if (_isDayWise != _initialIsDayWise) return true;
+    if (_isDayWise) {
+      return _buildDayWiseKey() != _initialDayWiseKey;
+    }
+    return (_commonTimeSlot ?? '').trim() != _initialCommonTime;
+  }
+
+  void _toggleDay(String day) {
+    if (widget.isReadOnly) return;
+    setState(() {
+      if (_selectedDays.contains(day)) {
+        _selectedDays.remove(day);
+      } else {
+        _selectedDays.add(day);
+        if (_isDayWise &&
+            (_dayWiseTimes[day] == null || _dayWiseTimes[day]!.isEmpty) &&
+            _commonTimeSlot != null) {
+          _dayWiseTimes[day] = _commonTimeSlot!;
+        }
+      }
+    });
+  }
+
+  void _toggleDayWiseMode(bool val) {
+    if (widget.isReadOnly) return;
+    setState(() {
+      _isDayWise = val;
+      if (val) {
+        if (_commonTimeSlot != null && _commonTimeSlot!.trim().isNotEmpty) {
+          for (final d in _selectedDays) {
+            if (_dayWiseTimes[d] == null || _dayWiseTimes[d]!.isEmpty) {
+              _dayWiseTimes[d] = _commonTimeSlot!;
+            }
+          }
+        }
+      } else {
+        if (_commonTimeSlot == null || _commonTimeSlot!.isEmpty) {
+          for (final d in _orderedSelectedDays) {
+            final t = _dayWiseTimes[d]?.trim();
+            if (t != null && t.isNotEmpty) {
+              _commonTimeSlot = t;
+              break;
+            }
+          }
+        }
+      }
+    });
+  }
+
+  bool get _isScheduleValid => _scheduleValidationMessage == null;
+
+  String? get _scheduleValidationMessage {
+    final days = _orderedSelectedDays;
+    if (days.isEmpty) {
+      return 'Select at least 1 preferred call day.';
+    }
+    if (_isDayWise) {
+      final missing = days
+          .where((d) => (_dayWiseTimes[d] ?? '').trim().isEmpty)
+          .toList();
+      if (missing.isNotEmpty) {
+        return 'Select a time slot for ${missing.join(', ')}.';
+      }
+    } else {
+      if ((_commonTimeSlot ?? '').trim().isEmpty) {
+        return 'Select a preferred time slot.';
+      }
+    }
+    return null;
   }
 
   bool get _hasUnsavedChanges {
     if (widget.isReadOnly) return false;
+    if (_hasScheduleUnsavedChanges) return true;
     if (_priorities.length != _initialClusters.length) return true;
     for (int i = 0; i < _priorities.length; i++) {
       if (_priorities[i].brandCluster.trim().toLowerCase() !=
@@ -74,14 +418,41 @@ class _DoctorPriorityEditorScreenState
     return _priorities.any((p) => p.brandCluster.trim().toLowerCase() == lower);
   }
 
-  bool _isPathfinderBrand(String cluster) {
+  BrandPriorityBrand? _findBrandMeta(String cluster) {
     final lower = cluster.trim().toLowerCase();
-    return widget.doctor.pathfinderBrands
-        .any((b) => b.trim().toLowerCase() == lower);
+    for (final b in _doctorBrands) {
+      if (b.brandCluster.trim().toLowerCase() == lower) return b;
+    }
+    return null;
   }
 
-  bool get _hasMinBrands => _priorities.length >= widget.minRequiredBrands;
-  bool get _canSave => !widget.isReadOnly && _hasMinBrands;
+  bool _isPathfinderBrand(String cluster, {DoctorPriorityItem? item}) {
+    if (item?.isPathfinder == true) return true;
+    final meta = _findBrandMeta(cluster);
+    if (meta?.isPathfinder == true) return true;
+    final lower = cluster.trim().toLowerCase();
+    return _pathfinderBrands.any((b) => b.trim().toLowerCase() == lower);
+  }
+
+  bool _isCampaignBrand(String cluster, {DoctorPriorityItem? item}) {
+    if (item?.isCampaign == true) return true;
+    return _findBrandMeta(cluster)?.isCampaign == true;
+  }
+
+  bool _isNonPathfinderCcdBrand(String cluster, {DoctorPriorityItem? item}) {
+    if (item?.isNonPathfinderCcd == true) return true;
+    return _findBrandMeta(cluster)?.isNonPathfinderCcd == true;
+  }
+
+  bool get _hasMinBrands =>
+      _minRequiredBrands == null ||
+      _minRequiredBrands! <= 0 ||
+      _priorities.length >= _minRequiredBrands!;
+  bool get _canSave =>
+      !widget.isReadOnly &&
+      _hasMinBrands &&
+      _priorities.isNotEmpty &&
+      _isScheduleValid;
 
   void _onReorder(int oldIndex, int newIndex) {
     if (widget.isReadOnly) return;
@@ -108,10 +479,11 @@ class _DoctorPriorityEditorScreenState
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) => _AddBrandSheet(
-        allBrands: widget.availableBrands,
-        pathfinderBrands: widget.doctor.pathfinderBrands,
+        allBrands: _doctorBrands,
+        pathfinderBrands: _pathfinderBrands,
         isBrandAdded: _isBrandAdded,
         currentPriorityCount: _priorities.length,
+        corePrioritySlots: _corePrioritySlots,
         onConfirm: (selectedBrands) {
           setState(() {
             for (final brand in selectedBrands) {
@@ -120,6 +492,9 @@ class _DoctorPriorityEditorScreenState
                   priorityRank: _priorities.length + 1,
                   brandCluster: brand.brandCluster,
                   brandName: brand.brandName,
+                  isPathfinder: brand.isPathfinder,
+                  isCampaign: brand.isCampaign,
+                  isNonPathfinderCcd: brand.isNonPathfinderCcd,
                 ));
               }
             }
@@ -131,10 +506,26 @@ class _DoctorPriorityEditorScreenState
   }
 
   Future<void> _savePriorities() async {
+    if (_priorities.isEmpty) {
+      _showSnack(
+        'Please select at least 1 brand priority.',
+        Colors.red.shade700,
+      );
+      return;
+    }
     if (!_hasMinBrands) {
       _showSnack(
-        'Minimum ${widget.minRequiredBrands} brand priorities required (current: ${_priorities.length}).',
+        'Minimum $_minRequiredBrands brand priorities required (current: ${_priorities.length}).',
         Colors.red.shade700,
+      );
+      return;
+    }
+    if (!_isScheduleValid) {
+      setState(() => _isScheduleExpanded = true);
+      _showSnack(
+        'Preferred Call Day and Preferred Call Time are compulsory before saving doctor brand priorities.',
+        Colors.red.shade700,
+        duration: const Duration(seconds: 4),
       );
       return;
     }
@@ -142,7 +533,27 @@ class _DoctorPriorityEditorScreenState
     setState(() => _isSaving = true);
     try {
       final payload = _priorities.map((p) => p.toJson()).toList();
-      await ApiService().saveDoctorBrandPriority(widget.doctor.doctorId, payload);
+      final orderedDays = _orderedSelectedDays;
+      if (_isDayWise) {
+        final schedulePayload = orderedDays
+            .map((d) => {
+                  'day': d,
+                  'time': _dayWiseTimes[d]!.trim(),
+                })
+            .toList();
+        await ApiService().saveDoctorBrandPriority(
+          widget.doctor.doctorId,
+          payload,
+          preferredCallSchedule: schedulePayload,
+        );
+      } else {
+        await ApiService().saveDoctorBrandPriority(
+          widget.doctor.doctorId,
+          payload,
+          preferredCallDays: orderedDays.join(', '),
+          preferredCallTime: _commonTimeSlot!.trim(),
+        );
+      }
       if (mounted) {
         _showSnack(
           'Priorities saved for $_cleanDoctorName!',
@@ -155,6 +566,7 @@ class _DoctorPriorityEditorScreenState
         _showSnack(
           e.toString().replaceFirst('Exception: ', ''),
           Colors.red.shade700,
+          duration: const Duration(seconds: 5),
         );
       }
     } finally {
@@ -162,11 +574,12 @@ class _DoctorPriorityEditorScreenState
     }
   }
 
-  void _showSnack(String msg, Color bg) {
+  void _showSnack(String msg, Color bg, {Duration duration = const Duration(seconds: 3)}) {
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(msg, style: GoogleFonts.poppins(fontSize: 13)),
       backgroundColor: bg,
       behavior: SnackBarBehavior.floating,
+      duration: duration,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
       margin: const EdgeInsets.fromLTRB(14, 0, 14, 10),
     ));
@@ -215,8 +628,12 @@ class _DoctorPriorityEditorScreenState
             Text(
               _canSave
                   ? 'You have unsaved brand priority changes for $_cleanDoctorName. Do you want to save them before leaving, or discard your changes?'
-                  : 'You have unsaved brand priority changes for $_cleanDoctorName (minimum ${widget.minRequiredBrands} brands required). If you leave now, your changes will be lost.',
-              style: GoogleFonts.poppins(fontSize: 13, height: 1.45),
+                  : (!_hasMinBrands && _minRequiredBrands != null && _minRequiredBrands! > 0
+                      ? 'You have unsaved brand priority changes for $_cleanDoctorName (minimum $_minRequiredBrands brands required). If you leave now, your changes will be lost.'
+                      : (_scheduleValidationMessage != null
+                          ? 'You have unsaved changes for $_cleanDoctorName (${_scheduleValidationMessage!}). If you leave now, your changes will be lost.'
+                          : 'You have unsaved brand priority changes for $_cleanDoctorName. If you leave now, your changes will be lost.')),
+              style: GoogleFonts.poppins(fontSize: 13.5, height: 1.45),
             ),
             const SizedBox(height: 20),
             if (_canSave) ...[
@@ -349,12 +766,20 @@ class _DoctorPriorityEditorScreenState
           children: [
             // ─── Doctor Meta Strip ────────────────────────────────────────
             _buildMetaStrip(),
-            // ─── Rule Progress Banner ─────────────────────────────────────
-            _buildRuleBanner(),
-            // ─── Priority List ────────────────────────────────────────────
+            // ─── Responsive Scrollable Body (Header + Priorities) ──────────
             Expanded(
               child: _priorities.isEmpty && !widget.isReadOnly
-                  ? _buildEmptyState()
+                  ? SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(14, 12, 14, 24),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _buildRuleBanner(),
+                          _buildPreferredCallScheduleCard(),
+                          _buildEmptyState(),
+                        ],
+                      ),
+                    )
                   : _buildPriorityList(),
             ),
           ],
@@ -380,24 +805,24 @@ class _DoctorPriorityEditorScreenState
     return Container(
       width: double.infinity,
       color: Colors.white,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
       child: Row(
         children: [
           if (qual != null && qual.isNotEmpty) ...[
-            Icon(Icons.school_outlined, size: 13, color: Colors.grey.shade500),
-            const SizedBox(width: 4),
+            Icon(Icons.school_outlined, size: 15, color: Colors.grey.shade600),
+            const SizedBox(width: 5),
             Text(qual,
                 style:
-                    GoogleFonts.poppins(fontSize: 11, color: Colors.grey.shade600)),
-            const SizedBox(width: 10),
+                    GoogleFonts.poppins(fontSize: 12, color: Colors.grey.shade700)),
+            const SizedBox(width: 12),
           ],
           if (route != null && route.isNotEmpty) ...[
-            Icon(Icons.route_outlined, size: 13, color: Colors.grey.shade500),
-            const SizedBox(width: 4),
+            Icon(Icons.route_outlined, size: 15, color: Colors.grey.shade600),
+            const SizedBox(width: 5),
             Expanded(
               child: Text(route,
                   style:
-                      GoogleFonts.poppins(fontSize: 11, color: Colors.grey.shade600),
+                      GoogleFonts.poppins(fontSize: 12, color: Colors.grey.shade700),
                   overflow: TextOverflow.ellipsis),
             ),
           ] else
@@ -440,12 +865,20 @@ class _DoctorPriorityEditorScreenState
 
   Widget _buildRuleBanner() {
     final met = _hasMinBrands;
-    final progress = widget.minRequiredBrands <= 0
+    final hasMin = _minRequiredBrands != null && _minRequiredBrands! > 0;
+    final progress = !hasMin
         ? 1.0
-        : (_priorities.length / widget.minRequiredBrands).clamp(0.0, 1.0);
+        : (_priorities.length / _minRequiredBrands!).clamp(0.0, 1.0);
+    final campaignBrands = _doctorBrands
+        .where((b) => b.isCampaign)
+        .toList()
+      ..sort((a, b) =>
+          (b.valuePotential ?? -1).compareTo(a.valuePotential ?? -1));
+    final coreSlotDesc =
+        _corePrioritySlots != null ? 'P$_corePrioritySlots' : 'core priority slots';
 
     return Container(
-      margin: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+      margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       decoration: BoxDecoration(
         color: Colors.white,
@@ -461,92 +894,94 @@ class _DoctorPriorityEditorScreenState
           Row(
             children: [
               Icon(
-                _hasMinBrands
+                met
                     ? Icons.check_circle_rounded
                     : Icons.radio_button_unchecked_rounded,
-                size: 15,
-                color: _hasMinBrands
-                    ? Colors.green.shade600
-                    : Colors.orange.shade700,
+                size: 18,
+                color: met ? Colors.green.shade600 : Colors.orange.shade700,
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Min. ${widget.minRequiredBrands} brands required',
+                  hasMin
+                      ? 'Min. $_minRequiredBrands brands required'
+                      : 'Mapped Brand Priorities',
                   style: GoogleFonts.poppins(
-                    fontSize: 12,
+                    fontSize: 13.5,
                     fontWeight: FontWeight.w600,
-                    color: _hasMinBrands
-                        ? Colors.green.shade800
-                        : Colors.orange.shade900,
+                    color: met ? Colors.green.shade800 : Colors.orange.shade900,
                   ),
                 ),
               ),
+              const SizedBox(width: 8),
               Text(
-                '${_priorities.length} / ${widget.minRequiredBrands}',
+                hasMin
+                    ? '${_priorities.length} / $_minRequiredBrands'
+                    : '${_priorities.length}',
                 style: GoogleFonts.poppins(
-                  fontSize: 12,
+                  fontSize: 13.5,
                   fontWeight: FontWeight.w700,
-                  color: _hasMinBrands
-                      ? Colors.green.shade700
-                      : Colors.orange.shade800,
+                  color: met ? Colors.green.shade700 : Colors.orange.shade800,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           ClipRRect(
             borderRadius: BorderRadius.circular(4),
             child: LinearProgressIndicator(
               value: progress,
-              minHeight: 4,
+              minHeight: 5,
               backgroundColor: Colors.grey.shade200,
               valueColor: AlwaysStoppedAnimation<Color>(
-                _hasMinBrands ? Colors.green.shade500 : Colors.orange.shade400,
+                met ? Colors.green.shade500 : Colors.orange.shade400,
               ),
             ),
           ),
-          if (widget.doctor.pathfinderBrands.isNotEmpty) ...[
-            const SizedBox(height: 10),
+          if (campaignBrands.isNotEmpty) ...[
+            const SizedBox(height: 12),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(
-                  Icons.bolt_rounded,
-                  size: 15,
-                  color: Colors.deepOrange.shade600,
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Icon(
+                    Icons.campaign_rounded,
+                    size: 17,
+                    color: Colors.indigo.shade600,
+                  ),
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Pathfinder brands:',
+                        'Campaign brands:',
                         style: GoogleFonts.poppins(
-                          fontSize: 11,
+                          fontSize: 12.5,
                           fontWeight: FontWeight.w600,
-                          color: Colors.deepOrange.shade800,
+                          color: Colors.indigo.shade800,
                         ),
                       ),
-                      const SizedBox(height: 5),
+                      const SizedBox(height: 6),
                       Wrap(
-                        spacing: 5,
-                        runSpacing: 4,
-                        children: widget.doctor.pathfinderBrands.map((b) {
-                          final added = _isBrandAdded(b);
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: campaignBrands.map((b) {
+                          final added = _isBrandAdded(b.brandCluster);
                           return Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 2),
+                                horizontal: 10, vertical: 4),
                             decoration: BoxDecoration(
                               color: added
                                   ? Colors.green.shade50
-                                  : Colors.orange.shade50,
-                              borderRadius: BorderRadius.circular(5),
+                                  : Colors.indigo.shade50,
+                              borderRadius: BorderRadius.circular(6),
                               border: Border.all(
                                 color: added
                                     ? Colors.green.shade300
-                                    : Colors.orange.shade200,
+                                    : Colors.indigo.shade200,
                               ),
                             ),
                             child: Row(
@@ -555,19 +990,21 @@ class _DoctorPriorityEditorScreenState
                                 if (added) ...[
                                   Icon(
                                     Icons.check_rounded,
-                                    size: 10,
+                                    size: 13,
                                     color: Colors.green.shade700,
                                   ),
-                                  const SizedBox(width: 3),
+                                  const SizedBox(width: 4),
                                 ],
-                                Text(
-                                  b,
-                                  style: GoogleFonts.poppins(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w600,
-                                    color: added
-                                        ? Colors.green.shade800
-                                        : Colors.deepOrange.shade800,
+                                Flexible(
+                                  child: Text(
+                                    b.brandCluster,
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: added
+                                          ? Colors.green.shade800
+                                          : Colors.indigo.shade900,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -581,6 +1018,543 @@ class _DoctorPriorityEditorScreenState
               ],
             ),
           ],
+          if (_pathfinderBrands.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Icon(
+                    Icons.bolt_rounded,
+                    size: 17,
+                    color: Colors.deepOrange.shade600,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Pathfinder brands:',
+                        style: GoogleFonts.poppins(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.deepOrange.shade800,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: _pathfinderBrands.map((b) {
+                          final added = _isBrandAdded(b);
+                          return Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 10, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: added
+                                  ? Colors.green.shade50
+                                  : Colors.orange.shade50,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: added
+                                    ? Colors.green.shade300
+                                    : Colors.orange.shade200,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (added) ...[
+                                  Icon(
+                                    Icons.check_rounded,
+                                    size: 13,
+                                    color: Colors.green.shade700,
+                                  ),
+                                  const SizedBox(width: 4),
+                                ],
+                                Flexible(
+                                  child: Text(
+                                    b,
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: added
+                                          ? Colors.green.shade800
+                                          : Colors.deepOrange.shade800,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 10),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF8FAFC),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              'Order: Campaign > Mapped Brand Pathfinder > Other Exposure Brands; Non-PF CCD strictly after $coreSlotDesc.',
+              style: GoogleFonts.poppins(
+                fontSize: 12,
+                color: Colors.grey.shade700,
+                height: 1.4,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<DropdownMenuItem<String>> _buildSlotDropdownItems(String? currentValue) {
+    final items = <DropdownMenuItem<String>>[];
+    final seen = <String>{};
+    for (final slot in _timeSlots) {
+      if (seen.add(slot.value)) {
+        items.add(
+          DropdownMenuItem<String>(
+            value: slot.value,
+            child: Text(
+              slot.label,
+              overflow: TextOverflow.ellipsis,
+              style: GoogleFonts.poppins(fontSize: 12.5, color: const Color(0xFF1E293B)),
+            ),
+          ),
+        );
+      }
+    }
+    if (currentValue != null &&
+        currentValue.trim().isNotEmpty &&
+        currentValue != _pickCustomTimeSentinel &&
+        !seen.contains(currentValue)) {
+      items.add(
+        DropdownMenuItem<String>(
+          value: currentValue,
+          child: Text(
+            '$currentValue (Custom)',
+            overflow: TextOverflow.ellipsis,
+            style: GoogleFonts.poppins(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: _purple,
+            ),
+          ),
+        ),
+      );
+    }
+    items.add(
+      DropdownMenuItem<String>(
+        value: _pickCustomTimeSentinel,
+        child: Row(
+          children: [
+            Icon(Icons.access_time_rounded, size: 16, color: _purple),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Pick Custom Time...',
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.poppins(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: _purple,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    return items;
+  }
+
+  String _formatSlotShort(String raw) {
+    final matched = _scheduleOptions?.findMatchingSlot(raw);
+    return matched != null && matched.short.isNotEmpty ? matched.short : raw;
+  }
+
+  Widget _buildPreferredCallScheduleCard() {
+    final orderedDays = _orderedSelectedDays;
+    final daysText = orderedDays.join(', ');
+
+    if (widget.isReadOnly &&
+        daysText.isEmpty &&
+        (_commonTimeSlot ?? '').isEmpty &&
+        _dayWiseTimes.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    String summaryText;
+    if (daysText.isEmpty && !_isDayWise && (_commonTimeSlot ?? '').isEmpty) {
+      summaryText = widget.isReadOnly
+          ? 'No preferred call schedule set'
+          : 'Required — Select Day(s) & Time Slot';
+    } else if (_isDayWise) {
+      final entries = orderedDays.map((d) {
+        final t = _dayWiseTimes[d]?.trim();
+        return t != null && t.isNotEmpty ? '$d: ${_formatSlotShort(t)}' : d;
+      }).join(' | ');
+      summaryText = entries.isNotEmpty ? entries : 'Select Day(s) & Time Slot';
+    } else {
+      final timePart = (_commonTimeSlot ?? '').trim().isNotEmpty
+          ? _commonTimeSlot!.trim()
+          : 'Select Time Slot';
+      summaryText = daysText.isNotEmpty ? '$daysText · $timePart' : timePart;
+    }
+
+    final validationMsg = !widget.isReadOnly ? _scheduleValidationMessage : null;
+    final showWarningBorder = !widget.isReadOnly && validationMsg != null;
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: showWarningBorder ? Colors.orange.shade300 : Colors.green.shade200,
+          width: showWarningBorder ? 1.2 : 1.0,
+        ),
+      ),
+      child: Column(
+        children: [
+          InkWell(
+            onTap: widget.isReadOnly
+                ? null
+                : () => setState(() => _isScheduleExpanded = !_isScheduleExpanded),
+            borderRadius: BorderRadius.circular(12),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.schedule_rounded,
+                    size: 18,
+                    color: showWarningBorder ? Colors.orange.shade700 : _purple,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.isReadOnly
+                              ? 'Preferred Call Schedule'
+                              : 'Preferred Call Day(s) & Time Slot *',
+                          style: GoogleFonts.poppins(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: showWarningBorder
+                                ? Colors.orange.shade900
+                                : const Color(0xFF1E293B),
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          summaryText,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.poppins(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: showWarningBorder
+                                ? Colors.orange.shade800
+                                : Colors.grey.shade700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (!widget.isReadOnly)
+                    Icon(
+                      _isScheduleExpanded
+                          ? Icons.keyboard_arrow_up_rounded
+                          : Icons.keyboard_arrow_down_rounded,
+                      size: 22,
+                      color: Colors.grey.shade600,
+                    ),
+                ],
+              ),
+            ),
+          ),
+          if (!widget.isReadOnly && _isScheduleExpanded)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Divider(height: 1, color: Colors.grey.shade200),
+                  const SizedBox(height: 12),
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      Widget buildDayChip(String day, {bool expanded = false}) {
+                        final active = _selectedDays.contains(day);
+                        final chip = GestureDetector(
+                          onTap: () => _toggleDay(day),
+                          child: Container(
+                            alignment: Alignment.center,
+                            padding: EdgeInsets.symmetric(
+                              horizontal: expanded ? 4 : 13,
+                              vertical: 8,
+                            ),
+                            decoration: BoxDecoration(
+                              color: active
+                                  ? const Color(0xFFEDE7F6)
+                                  : Colors.grey.shade100,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: active ? _purple : Colors.grey.shade300,
+                              ),
+                            ),
+                            child: Text(
+                              day,
+                              maxLines: 1,
+                              style: GoogleFonts.poppins(
+                                fontSize: 12.5,
+                                fontWeight:
+                                    active ? FontWeight.w700 : FontWeight.w500,
+                                color: active ? _purple : Colors.grey.shade800,
+                              ),
+                            ),
+                          ),
+                        );
+                        return expanded ? Expanded(child: chip) : chip;
+                      }
+
+                      final days = _availableDays;
+                      if (constraints.maxWidth >= 290 && days.length <= 7) {
+                        return Row(
+                          children: [
+                            for (int i = 0; i < days.length; i++) ...[
+                              if (i > 0) const SizedBox(width: 6),
+                              buildDayChip(days[i], expanded: true),
+                            ],
+                          ],
+                        );
+                      }
+                      return Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: days.map((d) => buildDayChip(d)).toList(),
+                      );
+                    },
+                  ),
+                  if (_allowDayWiseSlots) ...[
+                    const SizedBox(height: 10),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF8FAFC),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Different time per day',
+                              style: GoogleFonts.poppins(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.grey.shade800,
+                              ),
+                            ),
+                          ),
+                          Switch.adaptive(
+                            value: _isDayWise,
+                            activeTrackColor: _purple,
+                            onChanged: _toggleDayWiseMode,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  if (!_isDayWise)
+                    DropdownButtonFormField<String>(
+                      key: ValueKey('common_slot_${_commonTimeSlot ?? ''}_$_dropdownResetTick'),
+                      initialValue: (_commonTimeSlot != null &&
+                              _commonTimeSlot!.trim().isNotEmpty)
+                          ? _commonTimeSlot
+                          : null,
+                      isExpanded: true,
+                      hint: Text(
+                        'Select Time Slot',
+                        style: GoogleFonts.poppins(
+                          fontSize: 13,
+                          color: Colors.grey.shade600,
+                        ),
+                      ),
+                      items: _buildSlotDropdownItems(_commonTimeSlot),
+                      onChanged: (val) {
+                        if (val == _pickCustomTimeSentinel) {
+                          setState(() => _dropdownResetTick++);
+                          _pickCustomAvailabilityTime();
+                          return;
+                        }
+                        setState(() => _commonTimeSlot = val);
+                      },
+                      decoration: InputDecoration(
+                        labelText: 'Preferred Time Slot *',
+                        labelStyle: GoogleFonts.poppins(
+                          fontSize: 12.5,
+                          color: Colors.grey.shade700,
+                        ),
+                        prefixIcon: const Icon(Icons.access_time_rounded,
+                            size: 18, color: _purple),
+                        contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 12),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: BorderSide(color: Colors.grey.shade300),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: BorderSide(color: Colors.grey.shade300),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: const BorderSide(color: _purple),
+                        ),
+                      ),
+                    )
+                  else if (orderedDays.isEmpty)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 10),
+                      decoration: BoxDecoration(
+                        color: Colors.orange.shade50,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.orange.shade200),
+                      ),
+                      child: Text(
+                        'Select at least 1 day above to set day-wise time slots.',
+                        style: GoogleFonts.poppins(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: Colors.orange.shade900,
+                        ),
+                      ),
+                    )
+                  else
+                    Column(
+                      children: orderedDays.map((day) {
+                        final dayVal = _dayWiseTimes[day];
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Row(
+                            children: [
+                              Container(
+                                constraints: const BoxConstraints(minWidth: 52),
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 10, vertical: 11),
+                                alignment: Alignment.center,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFEDE7F6),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Text(
+                                  day,
+                                  style: GoogleFonts.poppins(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: _purple,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: DropdownButtonFormField<String>(
+                                  key: ValueKey('day_slot_${day}_${dayVal ?? ''}_$_dropdownResetTick'),
+                                  initialValue: (dayVal != null &&
+                                          dayVal.trim().isNotEmpty)
+                                      ? dayVal
+                                      : null,
+                                  isExpanded: true,
+                                  hint: Text(
+                                    'Select Time Slot',
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 12.5,
+                                      color: Colors.grey.shade600,
+                                    ),
+                                  ),
+                                  items: _buildSlotDropdownItems(dayVal),
+                                  onChanged: (val) {
+                                    if (val == _pickCustomTimeSentinel) {
+                                      setState(() => _dropdownResetTick++);
+                                      _pickCustomAvailabilityTime(day: day);
+                                      return;
+                                    }
+                                    setState(() {
+                                      if (val == null || val.isEmpty) {
+                                        _dayWiseTimes.remove(day);
+                                      } else {
+                                        _dayWiseTimes[day] = val;
+                                      }
+                                    });
+                                  },
+                                  decoration: InputDecoration(
+                                    contentPadding: const EdgeInsets.symmetric(
+                                        horizontal: 12, vertical: 10),
+                                    border: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(10),
+                                      borderSide: BorderSide(
+                                          color: Colors.grey.shade300),
+                                    ),
+                                    enabledBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(10),
+                                      borderSide: BorderSide(
+                                          color: Colors.grey.shade300),
+                                    ),
+                                    focusedBorder: OutlineInputBorder(
+                                      borderRadius: BorderRadius.circular(10),
+                                      borderSide:
+                                          const BorderSide(color: _purple),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      }).toList(),
+                    ),
+                  if (validationMsg != null) ...[
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Icon(Icons.error_outline_rounded,
+                            size: 16, color: Colors.red.shade700),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            validationMsg,
+                            style: GoogleFonts.poppins(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.red.shade700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ],
+              ),
+            ),
         ],
       ),
     );
@@ -590,8 +1564,15 @@ class _DoctorPriorityEditorScreenState
 
   Widget _buildPriorityList() {
     return ReorderableListView.builder(
-      padding: const EdgeInsets.fromLTRB(14, 8, 14, 16),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 16),
       buildDefaultDragHandles: false,
+      header: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _buildRuleBanner(),
+          _buildPreferredCallScheduleCard(),
+        ],
+      ),
       itemCount: _priorities.length + (widget.isReadOnly ? 0 : 1),
       onReorder: _onReorder,
       itemBuilder: (ctx, index) {
@@ -600,12 +1581,16 @@ class _DoctorPriorityEditorScreenState
           return _buildAddBrandTile(key: const ValueKey('__add_brand__'));
         }
         final item = _priorities[index];
-        final isPathfinder = _isPathfinderBrand(item.brandCluster);
+        final isPathfinder = _isPathfinderBrand(item.brandCluster, item: item);
+        final isCampaign = _isCampaignBrand(item.brandCluster, item: item);
+        final isCcd = _isNonPathfinderCcdBrand(item.brandCluster, item: item);
         return _buildPriorityTile(
           key: ValueKey('p_${item.brandCluster}_$index'),
           item: item,
           index: index,
           isPathfinder: isPathfinder,
+          isCampaign: isCampaign,
+          isNonPathfinderCcd: isCcd,
         );
       },
     );
@@ -668,7 +1653,33 @@ class _DoctorPriorityEditorScreenState
     required DoctorPriorityItem item,
     required int index,
     required bool isPathfinder,
+    required bool isCampaign,
+    required bool isNonPathfinderCcd,
   }) {
+    final ccdInCoreSlot = _corePrioritySlots != null &&
+        isNonPathfinderCcd &&
+        item.priorityRank <= _corePrioritySlots!;
+    final ccdLabel = _corePrioritySlots != null
+        ? 'CCD (Post-P$_corePrioritySlots)'
+        : 'CCD (Post-Core)';
+    final cardBorderColor = isCampaign
+        ? Colors.indigo.shade300
+        : isPathfinder
+            ? Colors.orange.shade300
+            : ccdInCoreSlot
+                ? Colors.red.shade300
+                : Colors.grey.shade200;
+    final rankBgColor = isCampaign
+        ? Colors.indigo.shade50
+        : isPathfinder
+            ? Colors.orange.shade50
+            : const Color(0xFFEDE7F6);
+    final rankFgColor = isCampaign
+        ? Colors.indigo.shade800
+        : isPathfinder
+            ? Colors.deepOrange
+            : _purple;
+
     return Container(
       key: key,
       margin: const EdgeInsets.only(bottom: 8),
@@ -676,127 +1687,187 @@ class _DoctorPriorityEditorScreenState
         color: Colors.white,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(
-          color: isPathfinder ? Colors.orange.shade300 : Colors.grey.shade200,
-          width: isPathfinder ? 1.3 : 1.0,
+          color: cardBorderColor,
+          width: (isCampaign || isPathfinder || ccdInCoreSlot) ? 1.3 : 1.0,
         ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.03),
+            color: Colors.black.withValues(alpha: 0.03),
             blurRadius: 4,
             offset: const Offset(0, 1),
           ),
         ],
       ),
-      child: Row(
-        children: [
-          // ─── P-rank badge ─────────────────────────────────────────
-          Container(
-            width: 50,
-            height: 62,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: isPathfinder
-                  ? Colors.orange.shade50
-                  : const Color(0xFFEDE7F6),
-              borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(10),
-                bottomLeft: Radius.circular(10),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // ─── P-rank badge ─────────────────────────────────────────
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 54, minHeight: 68),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: rankBgColor,
+                  borderRadius: const BorderRadius.only(
+                    topLeft: Radius.circular(10),
+                    bottomLeft: Radius.circular(10),
+                  ),
+                ),
+                child: Text(
+                  'P${item.priorityRank}',
+                  style: GoogleFonts.poppins(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 15,
+                    color: rankFgColor,
+                  ),
+                ),
               ),
             ),
-            child: Text(
-              'P${item.priorityRank}',
-              style: GoogleFonts.poppins(
-                fontWeight: FontWeight.w800,
-                fontSize: 14,
-                color: isPathfinder ? Colors.deepOrange : _purple,
-              ),
-            ),
-          ),
-          // ─── Brand info ───────────────────────────────────────────
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          item.brandCluster,
-                          style: GoogleFonts.poppins(
-                            fontWeight: FontWeight.w700,
-                            fontSize: 13.5,
-                            color: const Color(0xFF1E293B),
-                          ),
-                        ),
+            // ─── Brand info ───────────────────────────────────────────
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      item.brandCluster,
+                      style: GoogleFonts.poppins(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14.5,
+                        color: const Color(0xFF1E293B),
                       ),
-                      if (isPathfinder) ...[
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: Colors.orange.shade50,
-                            borderRadius: BorderRadius.circular(5),
-                            border: Border.all(color: Colors.orange.shade200),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.bolt_rounded,
-                                  size: 11, color: Colors.deepOrange),
-                              const SizedBox(width: 2),
-                              Text(
-                                'PF',
-                                style: GoogleFonts.poppins(
-                                  fontSize: 9.5,
-                                  fontWeight: FontWeight.bold,
-                                  color: Colors.deepOrange,
+                    ),
+                    if (isCampaign || isPathfinder || isNonPathfinderCcd) ...[
+                      const SizedBox(height: 5),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 5,
+                        children: [
+                          if (isCampaign)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: Colors.indigo.shade50,
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: Colors.indigo.shade200),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.campaign_rounded,
+                                      size: 13, color: Colors.indigo.shade700),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    'Campaign',
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.indigo.shade800,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          if (isPathfinder)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: Colors.orange.shade50,
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(color: Colors.orange.shade200),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.bolt_rounded,
+                                      size: 13, color: Colors.deepOrange),
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    'PF',
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.deepOrange,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          if (isNonPathfinderCcd)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 3),
+                              decoration: BoxDecoration(
+                                color: ccdInCoreSlot
+                                    ? Colors.red.shade50
+                                    : Colors.teal.shade50,
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                  color: ccdInCoreSlot
+                                      ? Colors.red.shade200
+                                      : Colors.teal.shade200,
                                 ),
                               ),
-                            ],
-                          ),
-                        ),
-                      ],
+                              child: Text(
+                                ccdLabel,
+                                style: GoogleFonts.poppins(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.bold,
+                                  color: ccdInCoreSlot
+                                      ? Colors.red.shade700
+                                      : Colors.teal.shade800,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
                     ],
-                  ),
-                  if (item.brandName != null &&
-                      item.brandName!.isNotEmpty &&
-                      item.brandName != item.brandCluster) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      item.brandName!,
-                      style: GoogleFonts.poppins(
-                          fontSize: 11, color: Colors.grey.shade500),
-                    ),
+                    if (item.brandName != null &&
+                        item.brandName!.isNotEmpty &&
+                        item.brandName != item.brandCluster) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        item.brandName!,
+                        style: GoogleFonts.poppins(
+                            fontSize: 12, color: Colors.grey.shade600),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
-          ),
-          // ─── Actions ──────────────────────────────────────────────
-          if (!widget.isReadOnly) ...[
-            IconButton(
-              icon: Icon(Icons.delete_outline_rounded,
-                  size: 20, color: Colors.red.shade400),
-              tooltip: 'Remove',
-              onPressed: () => _removePriority(index),
-              padding: EdgeInsets.zero,
-              constraints:
-                  const BoxConstraints(minWidth: 36, minHeight: 36),
-            ),
-            ReorderableDragStartListener(
-              index: index,
-              child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 20),
-                child: Icon(Icons.drag_handle_rounded,
-                    color: Colors.grey.shade400, size: 22),
+            // ─── Actions ──────────────────────────────────────────────
+            if (!widget.isReadOnly) ...[
+              Center(
+                child: IconButton(
+                  icon: Icon(Icons.delete_outline_rounded,
+                      size: 22, color: Colors.red.shade400),
+                  tooltip: 'Remove',
+                  onPressed: () => _removePriority(index),
+                  padding: EdgeInsets.zero,
+                  constraints:
+                      const BoxConstraints(minWidth: 38, minHeight: 38),
+                ),
               ),
-            ),
+              ReorderableDragStartListener(
+                index: index,
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10),
+                  alignment: Alignment.center,
+                  child: Icon(Icons.drag_handle_rounded,
+                      color: Colors.grey.shade400, size: 22),
+                ),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -823,14 +1894,16 @@ class _DoctorPriorityEditorScreenState
             Text(
               'No Brands Prioritised Yet',
               style: GoogleFonts.poppins(
-                  fontSize: 15, fontWeight: FontWeight.w700, color: Colors.black87),
+                  fontSize: 16, fontWeight: FontWeight.w700, color: Colors.black87),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             Text(
-              'Tap the button below to select brands.\nMin. ${widget.minRequiredBrands} brands required (P1 – P${widget.minRequiredBrands}+).',
+              _minRequiredBrands != null && _minRequiredBrands! > 0
+                  ? 'Tap the button below to select brands.\nMin. $_minRequiredBrands brands required (P1 – P$_minRequiredBrands+).'
+                  : 'Tap the button below to select brands for this doctor.',
               textAlign: TextAlign.center,
               style: GoogleFonts.poppins(
-                  fontSize: 12, color: Colors.grey.shade600, height: 1.5),
+                  fontSize: 13, color: Colors.grey.shade600, height: 1.5),
             ),
             const SizedBox(height: 22),
             ElevatedButton.icon(
@@ -946,6 +2019,7 @@ class _AddBrandSheet extends StatefulWidget {
   final List<String> pathfinderBrands;
   final bool Function(String cluster) isBrandAdded;
   final int currentPriorityCount;
+  final int? corePrioritySlots;
   final void Function(List<BrandPriorityBrand> selectedBrands) onConfirm;
 
   const _AddBrandSheet({
@@ -953,6 +2027,7 @@ class _AddBrandSheet extends StatefulWidget {
     required this.pathfinderBrands,
     required this.isBrandAdded,
     required this.currentPriorityCount,
+    this.corePrioritySlots,
     required this.onConfirm,
   });
 
@@ -967,6 +2042,7 @@ class _AddBrandSheetState extends State<_AddBrandSheet> {
   final TextEditingController _searchCtrl = TextEditingController();
   // Ordered list to preserve selection sequence → P-rank order
   final List<String> _selectedClusters = [];
+  String _selectedCategory = 'All';
 
   @override
   void initState() {
@@ -980,27 +2056,53 @@ class _AddBrandSheetState extends State<_AddBrandSheet> {
     super.dispose();
   }
 
+  int _groupOrderFor(BrandPriorityBrand b) {
+    if (b.isCampaign) return 0; // Campaign first
+    if (_isPathfinder(b)) return 1; // Doctor Mapped Pathfinder
+    if (b.isNonPathfinderCcd) return 3; // CCD strictly after core slots
+    return 2; // Exposure Brands
+  }
+
+  String _groupLabelFor(BrandPriorityBrand b) {
+    if (b.isCampaign) return 'Campaign';
+    if (_isPathfinder(b)) return 'Pathfinder';
+    if (b.isNonPathfinderCcd) return 'CCD';
+    return 'Exposure';
+  }
+
   List<BrandPriorityBrand> _buildFilteredSorted(String query) {
     final q = query.toLowerCase().trim();
     final indexed = widget.allBrands.asMap().entries.where((entry) {
-      if (q.isEmpty) return true;
       final b = entry.value;
+      if (_selectedCategory != 'All' &&
+          _groupLabelFor(b) != _selectedCategory) {
+        return false;
+      }
+      if (q.isEmpty) return true;
       final cluster = b.brandCluster.toLowerCase();
       final name = b.brandName.toLowerCase();
       final comp = (b.composition ?? '').toLowerCase();
-      return cluster.contains(q) || name.contains(q) || comp.contains(q);
+      final camp = (b.campaignName ?? '').toLowerCase();
+      return cluster.contains(q) ||
+          name.contains(q) ||
+          comp.contains(q) ||
+          camp.contains(q);
     }).toList();
 
     int tierFor(BrandPriorityBrand b) {
-      if (_isPathfinder(b.brandCluster)) {
-        return widget.isBrandAdded(b.brandCluster) ? 1 : 0;
-      }
-      return 2;
+      final g = _groupOrderFor(b);
+      final addedOffset = widget.isBrandAdded(b.brandCluster) ? 10 : 0;
+      return g + addedOffset;
     }
 
     indexed.sort((a, b) {
       final tierDiff = tierFor(a.value).compareTo(tierFor(b.value));
       if (tierDiff != 0) return tierDiff;
+      if (a.value.isCampaign && b.value.isCampaign) {
+        final valDiff = (b.value.valuePotential ?? -1)
+            .compareTo(a.value.valuePotential ?? -1);
+        if (valDiff != 0) return valDiff;
+      }
       return a.key.compareTo(b.key);
     });
 
@@ -1013,9 +2115,10 @@ class _AddBrandSheetState extends State<_AddBrandSheet> {
     });
   }
 
-  bool _isPathfinder(String cluster) {
-    final lower = cluster.trim().toLowerCase();
-    return widget.pathfinderBrands.any((b) => b.trim().toLowerCase() == lower);
+  bool _isPathfinder(BrandPriorityBrand b) {
+    if (b.isPathfinder) return true;
+    final lower = b.brandCluster.trim().toLowerCase();
+    return widget.pathfinderBrands.any((pb) => pb.trim().toLowerCase() == lower);
   }
 
   void _toggleSelection(String cluster) {
@@ -1087,7 +2190,7 @@ class _AddBrandSheetState extends State<_AddBrandSheet> {
                       Text(
                         'Select Brand Clusters',
                         style: GoogleFonts.poppins(
-                          fontSize: 15,
+                          fontSize: 16,
                           fontWeight: FontWeight.w700,
                           color: Colors.black87,
                         ),
@@ -1097,10 +2200,10 @@ class _AddBrandSheetState extends State<_AddBrandSheet> {
                             ? '${_selectedClusters.length} selected — will be assigned P$nextRank onwards'
                             : '$availableCount brands available · tap to assign P$nextRank, P${nextRank + 1}...',
                         style: GoogleFonts.poppins(
-                          fontSize: 11.5,
+                          fontSize: 12.5,
                           color: _selectedClusters.isNotEmpty
                               ? _purple
-                              : Colors.grey.shade500,
+                              : Colors.grey.shade600,
                           fontWeight: _selectedClusters.isNotEmpty
                               ? FontWeight.w600
                               : FontWeight.w400,
@@ -1155,6 +2258,62 @@ class _AddBrandSheetState extends State<_AddBrandSheet> {
             ),
           ),
 
+          // ─── Category Filter Chips ─────────────────────────────────────
+          Container(
+            color: Colors.white,
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  'All',
+                  'Campaign',
+                  'Pathfinder',
+                  'Exposure',
+                  'CCD',
+                ].map((cat) {
+                  final active = _selectedCategory == cat;
+                  final label = cat == 'CCD'
+                      ? (widget.corePrioritySlots != null
+                          ? 'CCD (P${widget.corePrioritySlots! + 1}+)'
+                          : 'CCD (Post-Core)')
+                      : cat;
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: GestureDetector(
+                      onTap: () {
+                        setState(() {
+                          _selectedCategory = cat;
+                          _filtered = _buildFilteredSorted(_searchCtrl.text);
+                        });
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: active ? _purple : Colors.grey.shade100,
+                          borderRadius: BorderRadius.circular(18),
+                          border: Border.all(
+                            color: active ? _purple : Colors.grey.shade300,
+                          ),
+                        ),
+                        child: Text(
+                          label,
+                          style: GoogleFonts.poppins(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                            color: active ? Colors.white : Colors.grey.shade700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ),
+          ),
+
           Divider(height: 1, color: Colors.grey.shade200),
 
           // ─── Brand list ────────────────────────────────────────────────
@@ -1173,7 +2332,7 @@ class _AddBrandSheetState extends State<_AddBrandSheet> {
                       final brand = _filtered[index];
                       final alreadyAdded =
                           widget.isBrandAdded(brand.brandCluster);
-                      final isPathfinder = _isPathfinder(brand.brandCluster);
+                      final isPathfinder = _isPathfinder(brand);
                       final isSelected =
                           _selectedClusters.contains(brand.brandCluster);
                       final pendingRank = _pendingRankFor(brand.brandCluster);
@@ -1245,6 +2404,9 @@ class _AddBrandSheetState extends State<_AddBrandSheet> {
     required bool isSelected,
     int? pendingRank,
   }) {
+    final isCampaign = brand.isCampaign;
+    final isCcd = brand.isNonPathfinderCcd;
+
     final tileColor = alreadyAdded
         ? Colors.grey.shade50
         : isSelected
@@ -1255,9 +2417,11 @@ class _AddBrandSheetState extends State<_AddBrandSheet> {
         ? Colors.grey.shade200
         : isSelected
             ? _purple.withOpacity(0.5)
-            : isPathfinder
-                ? Colors.orange.shade200
-                : Colors.grey.shade200;
+            : isCampaign
+                ? Colors.indigo.shade200
+                : isPathfinder
+                    ? Colors.orange.shade200
+                    : Colors.grey.shade200;
 
     return Material(
       color: tileColor,
@@ -1279,21 +2443,23 @@ class _AddBrandSheetState extends State<_AddBrandSheet> {
               // ─── P-rank badge OR checkbox ────────────────────────
               if (isSelected && pendingRank != null)
                 // Show P-rank pill when selected
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 150),
-                  width: 36,
-                  height: 26,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: _purple,
-                    borderRadius: BorderRadius.circular(7),
-                  ),
-                  child: Text(
-                    'P$pendingRank',
-                    style: GoogleFonts.poppins(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                      color: Colors.white,
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minWidth: 40, minHeight: 28),
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: _purple,
+                      borderRadius: BorderRadius.circular(7),
+                    ),
+                    child: Text(
+                      'P$pendingRank',
+                      style: GoogleFonts.poppins(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                      ),
                     ),
                   ),
                 )
@@ -1334,32 +2500,88 @@ class _AddBrandSheetState extends State<_AddBrandSheet> {
                             brand.brandCluster,
                             style: GoogleFonts.poppins(
                               fontWeight: FontWeight.w700,
-                              fontSize: 13,
+                              fontSize: 14,
                               color: alreadyAdded
                                   ? Colors.grey.shade500
                                   : const Color(0xFF1E293B),
                             ),
                           ),
                         ),
-                        if (isPathfinder) ...[
+                        if (alreadyAdded) ...[
                           const SizedBox(width: 6),
                           Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 6, vertical: 2),
+                                horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: Colors.grey.shade200,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              'Added',
+                              style: GoogleFonts.poppins(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.grey.shade700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 5,
+                      children: [
+                        if (isCampaign)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 3.5),
+                            decoration: BoxDecoration(
+                              color: Colors.indigo.shade50,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: Colors.indigo.shade200),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.campaign_rounded,
+                                    size: 13, color: Colors.indigo.shade700),
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: Text(
+                                    brand.campaignName != null &&
+                                            brand.campaignName!.isNotEmpty
+                                        ? brand.campaignName!
+                                        : 'Campaign',
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.bold,
+                                      color: Colors.indigo.shade800,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        if (isPathfinder)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 3.5),
                             decoration: BoxDecoration(
                               color: Colors.orange.shade100,
-                              borderRadius: BorderRadius.circular(5),
+                              borderRadius: BorderRadius.circular(6),
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 const Icon(Icons.bolt_rounded,
-                                    size: 11, color: Colors.deepOrange),
-                                const SizedBox(width: 2),
+                                    size: 13, color: Colors.deepOrange),
+                                const SizedBox(width: 3),
                                 Text(
-                                  'Pathfinder',
+                                  'Pathfinder (Doctor Mapped)',
                                   style: GoogleFonts.poppins(
-                                    fontSize: 9.5,
+                                    fontSize: 11.5,
                                     fontWeight: FontWeight.bold,
                                     color: Colors.deepOrange,
                                   ),
@@ -1367,35 +2589,52 @@ class _AddBrandSheetState extends State<_AddBrandSheet> {
                               ],
                             ),
                           ),
-                        ],
-                        if (alreadyAdded) ...[
-                          const SizedBox(width: 6),
+                        if (isCcd)
                           Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 6, vertical: 2),
+                                horizontal: 8, vertical: 3.5),
                             decoration: BoxDecoration(
-                              color: Colors.grey.shade200,
-                              borderRadius: BorderRadius.circular(5),
+                              color: Colors.teal.shade50,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: Colors.teal.shade200),
                             ),
                             child: Text(
-                              'Added',
+                              widget.corePrioritySlots != null
+                                  ? 'CCD (P${widget.corePrioritySlots! + 1}+ Only)'
+                                  : 'CCD (Post-Core Only)',
                               style: GoogleFonts.poppins(
-                                fontSize: 9.5,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.grey.shade600,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.teal.shade800,
                               ),
                             ),
                           ),
-                        ],
+                        if (!isCampaign && !isPathfinder && !isCcd)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 3.5),
+                            decoration: BoxDecoration(
+                              color: Colors.grey.shade100,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              'Exposure',
+                              style: GoogleFonts.poppins(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: Colors.grey.shade700,
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                     if (brand.composition != null &&
                         brand.composition!.isNotEmpty) ...[
-                      const SizedBox(height: 3),
+                      const SizedBox(height: 5),
                       Text(
                         brand.composition!,
                         style: GoogleFonts.poppins(
-                          fontSize: 11,
+                          fontSize: 12,
                           color: Colors.grey.shade600,
                           height: 1.35,
                         ),

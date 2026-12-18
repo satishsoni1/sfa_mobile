@@ -1,5 +1,7 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:printing/printing.dart';
 import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../data/models/new_doctor.dart';
@@ -28,12 +30,16 @@ class _NewDrMasterScreenState extends State<NewDrMasterScreen>
   bool _isApproving = false;
   bool _isRejecting = false;
   bool _isDownloadingMclCsv = false;
+  bool _isExportingPdf = false;
 
   List<NewDoctor> _myDoctors = [];
   List<NewDoctor> _subDoctors = [];
   List<dynamic> _subordinates = [];
   int? _selectedSubId;
   bool _isLoadingSub = false;
+
+  MclPdfStatus? _myPdfStatus;
+  MclPdfStatus? _subPdfStatus;
 
   // My list approval state
   String? _myApprovalStatus;   // null / 'pending' / 'approved' / 'rejected'
@@ -53,23 +59,18 @@ class _NewDrMasterScreenState extends State<NewDrMasterScreen>
 
   // ── Filtered lists ─────────────────────────────────────────────────────────
 
-  List<NewDoctor> get _filteredMyDoctors {
+  List<NewDoctor> _filterBySearch(List<NewDoctor> docs) {
     final q = _searchCtrl.text.toLowerCase();
-    if (q.isEmpty) return _myDoctors;
-    return _myDoctors.where((d) =>
+    if (q.isEmpty) return docs;
+    return docs.where((d) =>
         d.fullName.toLowerCase().contains(q) ||
         d.specialtyPracticeType.toLowerCase().contains(q) ||
         d.city.toLowerCase().contains(q)).toList();
   }
 
-  List<NewDoctor> get _filteredSubDoctors {
-    final q = _searchCtrl.text.toLowerCase();
-    if (q.isEmpty) return _subDoctors;
-    return _subDoctors.where((d) =>
-        d.fullName.toLowerCase().contains(q) ||
-        d.specialtyPracticeType.toLowerCase().contains(q) ||
-        d.city.toLowerCase().contains(q)).toList();
-  }
+  List<NewDoctor> get _filteredMyDoctors => _filterBySearch(_myDoctors);
+
+  List<NewDoctor> get _filteredSubDoctors => _filterBySearch(_subDoctors);
 
   // ── Group-based counting helpers ───────────────────────────────────────────
 
@@ -159,6 +160,7 @@ class _NewDrMasterScreenState extends State<NewDrMasterScreen>
     }
     
     _loadMyDoctors();
+    _loadMyPdfStatus();
     _loadSubordinates();
     _loadSpecialityTargets();
   }
@@ -184,6 +186,20 @@ class _NewDrMasterScreenState extends State<NewDrMasterScreen>
       });
     } catch (_) {}
     if (mounted) setState(() => _isLoading = false);
+  }
+
+  Future<void> _loadMyPdfStatus() async {
+    final status = await ApiService().getMclPdfStatus();
+    if (mounted) {
+      setState(() => _myPdfStatus = status);
+    }
+  }
+
+  Future<void> _loadSubPdfStatus(int userId) async {
+    final status = await ApiService().getMclPdfStatus(userId: userId);
+    if (mounted && _selectedSubId == userId) {
+      setState(() => _subPdfStatus = status);
+    }
   }
 
   Future<void> _loadSubordinates() async {
@@ -212,17 +228,31 @@ class _NewDrMasterScreenState extends State<NewDrMasterScreen>
       _isLoadingSub      = true;
       _subApprovalStatus = null;
       _subRejectionReason = null;
+      _subPdfStatus = null;
     });
     try {
-      final raw = await ApiService().getNewDoctorMaster(userId: userId);
+      final results = await Future.wait([
+        ApiService().getNewDoctorMaster(userId: userId),
+        ApiService().getMclPdfStatus(userId: userId),
+      ]);
+      final raw = results[0] as List<dynamic>;
+      final pdfStatus = results[1] as MclPdfStatus?;
       final docs = raw.map((e) => NewDoctor.fromJson(e as Map<String, dynamic>)).toList();
-      setState(() {
-        _subDoctors         = docs;
-        _subApprovalStatus  = docs.isNotEmpty ? docs.first.approvalStatus  : null;
-        _subRejectionReason = docs.isNotEmpty ? docs.first.rejectionReason : null;
-      });
+      if (mounted && _selectedSubId == userId) {
+        setState(() {
+          _subDoctors         = docs;
+          _subApprovalStatus  = docs.isNotEmpty ? docs.first.approvalStatus  : null;
+          _subRejectionReason = docs.isNotEmpty ? docs.first.rejectionReason : null;
+          _subPdfStatus       = pdfStatus;
+        });
+      }
     } catch (_) {
-      setState(() => _subDoctors = []);
+      if (mounted && _selectedSubId == userId) {
+        setState(() {
+          _subDoctors = [];
+          _subPdfStatus = null;
+        });
+      }
     }
     if (mounted) setState(() => _isLoadingSub = false);
   }
@@ -421,7 +451,7 @@ class _NewDrMasterScreenState extends State<NewDrMasterScreen>
       await ApiService().submitDoctorListForApproval();
       if (mounted) {
         setState(() => _myApprovalStatus = 'pending');
-        await _loadMyDoctors();
+        await Future.wait([_loadMyDoctors(), _loadMyPdfStatus()]);
       }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -444,6 +474,7 @@ class _NewDrMasterScreenState extends State<NewDrMasterScreen>
     setState(() => _isApproving = true);
     try {
       await ApiService().approveNewDoctorList(_selectedSubId!);
+      await _loadSubPdfStatus(_selectedSubId!);
       if (mounted) {
         setState(() => _subApprovalStatus = 'approved');
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -515,6 +546,7 @@ class _NewDrMasterScreenState extends State<NewDrMasterScreen>
     setState(() => _isRejecting = true);
     try {
       await ApiService().rejectNewDoctorList(_selectedSubId!, reason);
+      await _loadSubPdfStatus(_selectedSubId!);
       if (mounted) {
         setState(() {
           _subApprovalStatus  = 'rejected';
@@ -552,7 +584,11 @@ class _NewDrMasterScreenState extends State<NewDrMasterScreen>
       ),
     );
     if (result == true) {
-      await Future.wait([_loadMyDoctors(), _loadSpecialityTargets()]);
+      await Future.wait([
+        _loadMyDoctors(),
+        _loadMyPdfStatus(),
+        _loadSpecialityTargets(),
+      ]);
     }
   }
 
@@ -633,12 +669,20 @@ class _NewDrMasterScreenState extends State<NewDrMasterScreen>
 
     return RefreshIndicator(
       onRefresh: () async {
-        await Future.wait([_loadMyDoctors(), _loadSpecialityTargets()]);
+        await Future.wait([
+          _loadMyDoctors(),
+          _loadMyPdfStatus(),
+          _loadSpecialityTargets(),
+        ]);
       },
       child: ListView(
         padding: const EdgeInsets.fromLTRB(14, 0, 14, 100),
         children: [
           _buildMyCsvDownloadButton(),
+          if (_myPdfStatus?.canExportPdf == true) ...[
+            const SizedBox(height: 8),
+            _buildPrintExportPdfButton(status: _myPdfStatus!),
+          ],
           const SizedBox(height: 10),
           _buildCategoryRow(cat),
           const SizedBox(height: 10),
@@ -682,6 +726,13 @@ class _NewDrMasterScreenState extends State<NewDrMasterScreen>
           ],
           if (_selectedSubId != null) ...[
             _buildTeamCsvDownloadButton(),
+            if (_subPdfStatus?.canExportPdf == true) ...[
+              const SizedBox(height: 8),
+              _buildPrintExportPdfButton(
+                status: _subPdfStatus!,
+                userId: _selectedSubId,
+              ),
+            ],
             const SizedBox(height: 10),
             _buildSubApprovalBanner(),
             if (_subApprovalStatus != null) const SizedBox(height: 8),
@@ -1420,6 +1471,7 @@ class _NewDrMasterScreenState extends State<NewDrMasterScreen>
             _subDoctors = [];
             _subApprovalStatus = null;
             _subRejectionReason = null;
+            _subPdfStatus = null;
           });
           _loadSubDoctors(val);
         },
@@ -1526,6 +1578,155 @@ class _NewDrMasterScreenState extends State<NewDrMasterScreen>
         ),
       ),
     );
+  }
+
+  Widget _buildPrintExportPdfButton({
+    required MclPdfStatus status,
+    int? userId,
+  }) {
+    return SizedBox(
+      width: double.infinity,
+      child: ElevatedButton.icon(
+        onPressed: _isExportingPdf
+            ? null
+            : () => _openPdfActionSheet(
+                  status: status,
+                  userId: userId,
+                ),
+        icon: _isExportingPdf
+            ? const SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: Colors.white,
+                ),
+              )
+            : const Icon(Icons.picture_as_pdf_outlined, size: 18),
+        label: Text(
+          _isExportingPdf ? 'Preparing PDF...' : 'Print / Export PDF',
+          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+        ),
+        style: ElevatedButton.styleFrom(
+          backgroundColor: _purple,
+          foregroundColor: Colors.white,
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openPdfActionSheet({
+    required MclPdfStatus status,
+    int? userId,
+  }) async {
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade300,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'MCL PDF Options',
+                style: GoogleFonts.poppins(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 6),
+              ListTile(
+                leading: const Icon(Icons.print_outlined, color: _purple),
+                title: const Text('Print / Preview PDF'),
+                subtitle: const Text('Open PDF preview & print dialog'),
+                onTap: () => Navigator.pop(ctx, 'print'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.download_outlined, color: _purple),
+                title: const Text('Export / Download PDF'),
+                subtitle: const Text('Save or share the PDF file'),
+                onTap: () => Navigator.pop(ctx, 'export'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (action == null || !mounted) return;
+    await _runPdfExport(
+      status: status,
+      userId: userId,
+      shareOnly: action == 'export',
+    );
+  }
+
+  Future<void> _runPdfExport({
+    required MclPdfStatus status,
+    int? userId,
+    required bool shareOnly,
+  }) async {
+    setState(() => _isExportingPdf = true);
+    try {
+      final empCode = userId != null
+          ? (_selectedSubordinateEmployeeCode ?? 'team_$userId')
+          : (Provider.of<AuthProvider>(context, listen: false)
+                  .user
+                  ?.employeeCode
+                  .trim() ??
+              '');
+      final fileName = empCode.isNotEmpty
+          ? 'MCL_Doctors_$empCode.pdf'
+          : 'MCL_Doctors.pdf';
+
+      final api = ApiService();
+      final uri = api.buildMclPdfExportUri(
+        mclPdfUrl: status.mclPdfUrl,
+        search: _searchCtrl.text,
+        userId: userId,
+        download: true,
+      );
+
+      final Uint8List pdfBytes = await api.fetchMclPdfBytes(uri);
+
+      if (shareOnly) {
+        await Printing.sharePdf(bytes: pdfBytes, filename: fileName);
+      } else {
+        await Printing.layoutPdf(
+          onLayout: (_) async => pdfBytes,
+          name: fileName,
+          dynamicLayout: false,
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to load PDF: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isExportingPdf = false);
+    }
   }
 
   Widget _buildDoctorCard(NewDoctor doc, {required bool canEdit}) {

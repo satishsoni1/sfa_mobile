@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../data/models/doctor_brand_priority_models.dart';
 import '../../data/services/api_service.dart';
 import 'brand_doctor_screen.dart';
+import 'pathfinder_pdf_helper.dart';
 
 class DoctorBrandScreen extends StatefulWidget {
   final int? initialEmployeeId;
@@ -30,10 +32,15 @@ class _DoctorBrandScreenState extends State<DoctorBrandScreen>
   bool _isApproving = false;
   bool _isRejecting = false;
 
+  String? _doctorCapRule;
+  String? _teamDoctorCapRule;
   String? _myApprovalStatus;
   String? _myRejectionReason;
   String? _subApprovalStatus;
   String? _subRejectionReason;
+  PathfinderPdfStatus? _myPdfStatus;
+  PathfinderPdfStatus? _subPdfStatus;
+  bool _isExportingPdf = false;
 
   String _summarySpecialityFilter = 'All';
 
@@ -95,8 +102,23 @@ class _DoctorBrandScreenState extends State<DoctorBrandScreen>
     }
     
     _loadBrands();
+    _loadMyPdfStatus();
     _loadDoctorSummary();
     _loadSubordinates();
+  }
+
+  Future<void> _loadMyPdfStatus() async {
+    final status = await ApiService().getPathfinderPdfStatus();
+    if (mounted) {
+      setState(() => _myPdfStatus = status);
+    }
+  }
+
+  Future<void> _loadSubPdfStatus(int userId) async {
+    final status = await ApiService().getPathfinderPdfStatus(userId: userId);
+    if (mounted && _selectedSubId == userId) {
+      setState(() => _subPdfStatus = status);
+    }
   }
 
   @override
@@ -110,15 +132,19 @@ class _DoctorBrandScreenState extends State<DoctorBrandScreen>
     setState(() => _isLoadingBrands = true);
     try {
       final user = await ApiService().getUser();
-      final brands = await ApiService().getBrands(userId: user?.employeeId);
+      final result = await ApiService().getBrandsWithMeta(userId: user?.employeeId);
+      final brands = List<Map<String, dynamic>>.from(result['brands'] ?? []);
+      final capRule = result['doctor_cap_rule']?.toString().trim();
       if (mounted) {
         setState(() {
           _brands = brands;
+          _doctorCapRule = (capRule == null || capRule.isEmpty) ? null : capRule;
           _myApprovalStatus = _readApprovalStatus(brands);
           _myRejectionReason = _readRejectionReason(brands);
         });
       }
     } catch (_) {}
+    _loadMyPdfStatus();
     if (mounted) setState(() => _isLoadingBrands = false);
   }
 
@@ -155,14 +181,19 @@ class _DoctorBrandScreenState extends State<DoctorBrandScreen>
   Future<void> _loadTeamBrands(int userId) async {
     setState(() {
       _isLoadingTeamBrands = true;
+      _teamDoctorCapRule = null;
       _subApprovalStatus = null;
       _subRejectionReason = null;
+      _subPdfStatus = null;
     });
     try {
-      final brands = await ApiService().getBrands(userId: userId);
+      final result = await ApiService().getBrandsWithMeta(userId: userId);
+      final brands = List<Map<String, dynamic>>.from(result['brands'] ?? []);
+      final capRule = result['doctor_cap_rule']?.toString().trim();
       if (mounted) {
         setState(() {
           _teamBrands = brands;
+          _teamDoctorCapRule = (capRule == null || capRule.isEmpty) ? null : capRule;
           _subApprovalStatus = _readApprovalStatus(brands);
           _subRejectionReason = _readRejectionReason(brands);
         });
@@ -170,6 +201,7 @@ class _DoctorBrandScreenState extends State<DoctorBrandScreen>
     } catch (_) {
       if (mounted) setState(() => _teamBrands = []);
     }
+    _loadSubPdfStatus(userId);
     if (mounted) setState(() => _isLoadingTeamBrands = false);
   }
 
@@ -221,7 +253,7 @@ class _DoctorBrandScreenState extends State<DoctorBrandScreen>
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Failed: $e'),
+          content: Text(e.toString().replaceFirst('Exception: ', '')),
           backgroundColor: Colors.red,
         ));
       }
@@ -234,6 +266,7 @@ class _DoctorBrandScreenState extends State<DoctorBrandScreen>
     setState(() => _isApproving = true);
     try {
       await ApiService().approveBrandList(_selectedSubId!);
+      _loadSubPdfStatus(_selectedSubId!);
       if (mounted) {
         setState(() => _subApprovalStatus = 'approved');
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
@@ -244,7 +277,7 @@ class _DoctorBrandScreenState extends State<DoctorBrandScreen>
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Failed: $e'),
+          content: Text(e.toString().replaceFirst('Exception: ', '')),
           backgroundColor: Colors.red,
         ));
       }
@@ -308,6 +341,7 @@ class _DoctorBrandScreenState extends State<DoctorBrandScreen>
     setState(() => _isRejecting = true);
     try {
       await ApiService().rejectBrandList(_selectedSubId!, reason);
+      _loadSubPdfStatus(_selectedSubId!);
       if (mounted) {
         setState(() {
           _subApprovalStatus = 'rejected';
@@ -321,7 +355,7 @@ class _DoctorBrandScreenState extends State<DoctorBrandScreen>
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text('Failed: $e'),
+          content: Text(e.toString().replaceFirst('Exception: ', '')),
           backgroundColor: Colors.red,
         ));
       }
@@ -422,6 +456,38 @@ class _DoctorBrandScreenState extends State<DoctorBrandScreen>
     ),
   );
 
+  Widget _buildDoctorCapRuleBanner(String rule) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: Colors.indigo.shade50,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: Colors.indigo.shade200),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(top: 1),
+              child: Icon(Icons.rule_folder_outlined,
+                  size: 18, color: Colors.indigo.shade700),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                rule,
+                style: GoogleFonts.poppins(
+                  fontSize: 12.5,
+                  height: 1.35,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.indigo.shade900,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+
   // ── Brands Tab ────────────────────────────────────────────────────────────────
 
   Widget _buildBrandsTab() {
@@ -449,6 +515,24 @@ class _DoctorBrandScreenState extends State<DoctorBrandScreen>
             ),
           ),
         ),
+        if (!_isLoadingBrands && _doctorCapRule != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 4, 14, 2),
+            child: _buildDoctorCapRuleBanner(_doctorCapRule!),
+          ),
+        if (!_isLoadingBrands && _myPdfStatus?.canExportPdf == true)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 4, 14, 4),
+            child: buildPathfinderPdfButton(
+              isExporting: _isExportingPdf,
+              onPressed: () => openPathfinderPdfActionSheet(
+                context: context,
+                status: _myPdfStatus!,
+                setExporting: (v) => setState(() => _isExportingPdf = v),
+                search: _searchCtrl.text,
+              ),
+            ),
+          ),
         if (!_isLoadingBrands)
           Padding(
             padding: const EdgeInsets.fromLTRB(14, 4, 14, 6),
@@ -496,6 +580,8 @@ class _DoctorBrandScreenState extends State<DoctorBrandScreen>
                 brand: brand,
                 targetUserId: targetUserId,
                 readOnly: readOnly || _isMyListLocked,
+                doctorCapRule: readOnly ? _teamDoctorCapRule : _doctorCapRule,
+                initialPdfStatus: readOnly ? _subPdfStatus : _myPdfStatus,
               )));
           if (targetUserId == null) {
             _loadBrands();
@@ -623,6 +709,41 @@ class _DoctorBrandScreenState extends State<DoctorBrandScreen>
                   ),
                 ),
               ],
+              if (brand['restriction_criteria'] != null &&
+                  brand['restriction_criteria'].toString().trim().isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.purple.shade50,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.purple.shade200),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(top: 1),
+                        child: Icon(Icons.info_outline,
+                            size: 16, color: Colors.purple.shade700),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          brand['restriction_criteria'].toString().trim(),
+                          style: GoogleFonts.poppins(
+                            fontSize: 12,
+                            height: 1.35,
+                            fontWeight: FontWeight.w600,
+                            color: Colors.purple.shade900,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -650,6 +771,23 @@ class _DoctorBrandScreenState extends State<DoctorBrandScreen>
             const SizedBox(height: 10),
           ],
           if (_selectedSubId != null) ...[
+            if (_subPdfStatus?.canExportPdf == true) ...[
+              buildPathfinderPdfButton(
+                isExporting: _isExportingPdf,
+                onPressed: () => openPathfinderPdfActionSheet(
+                  context: context,
+                  status: _subPdfStatus!,
+                  setExporting: (v) => setState(() => _isExportingPdf = v),
+                  userId: _selectedSubId,
+                  search: _searchCtrl.text,
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+            if (_teamDoctorCapRule != null) ...[
+              _buildDoctorCapRuleBanner(_teamDoctorCapRule!),
+              const SizedBox(height: 8),
+            ],
             _buildSubApprovalBanner(),
             if (_subApprovalStatus == 'pending') ...[
               const SizedBox(height: 8),
@@ -723,6 +861,20 @@ class _DoctorBrandScreenState extends State<DoctorBrandScreen>
             ),
           ),
         // Content
+        if (_myPdfStatus?.canExportPdf == true)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 2),
+            child: buildPathfinderPdfButton(
+              isExporting: _isExportingPdf,
+              onPressed: () => openPathfinderPdfActionSheet(
+                context: context,
+                status: _myPdfStatus!,
+                setExporting: (v) => setState(() => _isExportingPdf = v),
+                speciality: _summarySpecialityFilter,
+                search: _searchCtrl.text,
+              ),
+            ),
+          ),
         Expanded(
           child: _isLoadingSummary
               ? const Center(child: CircularProgressIndicator())

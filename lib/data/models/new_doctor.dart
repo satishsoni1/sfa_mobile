@@ -241,3 +241,59 @@ class NewDoctor {
     };
   }
 }
+
+class MclPdfStatus {
+  final bool isMclApproved;
+  final bool canExportPdf;
+  final String listStatusLabel;
+  final int totalDoctorsCount;
+  final int approvedDoctorsCount;
+  final int unapprovedDoctorsCount;
+  final String? approvedAt;
+  final Map<String, int> countsByCategory;
+  final String mclPdfUrl;
+
+  const MclPdfStatus({
+    required this.isMclApproved,
+    required this.canExportPdf,
+    required this.listStatusLabel,
+    required this.totalDoctorsCount,
+    required this.approvedDoctorsCount,
+    required this.unapprovedDoctorsCount,
+    this.approvedAt,
+    required this.countsByCategory,
+    required this.mclPdfUrl,
+  });
+
+  factory MclPdfStatus.fromJson(Map<String, dynamic> json) {
+    final rawData = json['data'];
+    final data = rawData is Map
+        ? Map<String, dynamic>.from(rawData)
+        : json;
+
+    final rawCounts = data['counts_by_category'];
+    final counts = <String, int>{};
+    if (rawCounts is Map) {
+      rawCounts.forEach((key, value) {
+        counts[key.toString()] = int.tryParse(value?.toString() ?? '0') ?? 0;
+      });
+    }
+
+    return MclPdfStatus(
+      isMclApproved:
+          data['is_mcl_approved'] == true || data['is_mcl_approved'] == 1,
+      canExportPdf:
+          data['can_export_pdf'] == true || data['can_export_pdf'] == 1,
+      listStatusLabel: data['list_status_label']?.toString() ?? '',
+      totalDoctorsCount:
+          int.tryParse(data['total_doctors_count']?.toString() ?? '0') ?? 0,
+      approvedDoctorsCount:
+          int.tryParse(data['approved_doctors_count']?.toString() ?? '0') ?? 0,
+      unapprovedDoctorsCount:
+          int.tryParse(data['unapproved_doctors_count']?.toString() ?? '0') ?? 0,
+      approvedAt: data['approved_at']?.toString(),
+      countsByCategory: counts,
+      mclPdfUrl: data['mcl_pdf_url']?.toString().trim() ?? '',
+    );
+  }
+}

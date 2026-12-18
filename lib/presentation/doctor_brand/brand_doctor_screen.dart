@@ -1,16 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import '../../data/models/doctor_brand_priority_models.dart';
 import '../../data/services/api_service.dart';
+import 'pathfinder_pdf_helper.dart';
 
 class BrandDoctorScreen extends StatefulWidget {
   final Map<String, dynamic> brand;
   final int? targetUserId;
   final bool readOnly;
+  final String? doctorCapRule;
+  final PathfinderPdfStatus? initialPdfStatus;
   const BrandDoctorScreen({
     super.key,
     required this.brand,
     this.targetUserId,
     this.readOnly = false,
+    this.doctorCapRule,
+    this.initialPdfStatus,
   });
 
   @override
@@ -21,25 +27,44 @@ class _BrandDoctorScreenState extends State<BrandDoctorScreen> {
   List<Map<String, dynamic>> _doctors = [];
   bool _isLoading = true;
   String _selectedSpeciality = 'All';
+  String? _doctorCapRule;
+  PathfinderPdfStatus? _pdfStatus;
+  bool _isExportingPdf = false;
 
   int get _brandId => int.tryParse(widget.brand['id']?.toString() ?? '0') ?? 0;
   String get _brandName => widget.brand['name']?.toString() ?? '';
   int get _quota => int.tryParse(widget.brand['quota']?.toString() ?? '0') ?? 0;
+  String? get _restrictionCriteria {
+    final v = widget.brand['restriction_criteria']?.toString().trim();
+    return (v == null || v.isEmpty) ? null : v;
+  }
   bool get _isQuotaFull => _quota > 0 && _doctors.length >= _quota;
 
   @override
   void initState() {
     super.initState();
+    _doctorCapRule = widget.doctorCapRule;
+    _pdfStatus = widget.initialPdfStatus;
     _load();
   }
 
   Future<void> _load() async {
     setState(() => _isLoading = true);
     try {
-      final data = await ApiService().getBrandDoctors(_brandId, userId: widget.targetUserId);
+      final doctorsFuture =
+          ApiService().getBrandDoctors(_brandId, userId: widget.targetUserId);
+      final pdfStatusFuture =
+          ApiService().getPathfinderPdfStatus(userId: widget.targetUserId);
+      final data = await doctorsFuture;
+      final pdfStatus = await pdfStatusFuture;
+      final capRule = data['doctor_cap_rule']?.toString().trim();
       if (mounted) {
         setState(() {
           _doctors = List<Map<String, dynamic>>.from(data['data'] ?? []);
+          if (capRule != null && capRule.isNotEmpty) {
+            _doctorCapRule = capRule;
+          }
+          _pdfStatus = pdfStatus;
         });
       }
     } catch (_) {
@@ -80,6 +105,11 @@ class _BrandDoctorScreenState extends State<BrandDoctorScreen> {
       await ApiService().removeDoctorFromBrand(_brandId, doctorId);
       setState(() => _doctors.removeWhere(
           (d) => int.tryParse(d['id']?.toString() ?? '0') == doctorId));
+      final updatedPdfStatus =
+          await ApiService().getPathfinderPdfStatus(userId: widget.targetUserId);
+      if (mounted) {
+        setState(() => _pdfStatus = updatedPdfStatus);
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -89,14 +119,6 @@ class _BrandDoctorScreenState extends State<BrandDoctorScreen> {
   }
 
   Future<void> _openAddSheet() async {
-    // Brand quota validation: once the backend quota is filled, no more doctors can be added.
-    if (_isQuotaFull) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('Quota already fulfilled for $_brandName ($_quota/$_quota).'),
-        backgroundColor: Colors.orange,
-      ));
-      return;
-    }
     final added = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
@@ -107,6 +129,8 @@ class _BrandDoctorScreenState extends State<BrandDoctorScreen> {
         alreadyAdded: _doctors
             .map((d) => int.tryParse(d['id']?.toString() ?? '0') ?? 0)
             .toSet(),
+        doctorCapRule: _doctorCapRule,
+        restrictionCriteria: _restrictionCriteria,
       ),
     );
     if (added == true) _load();
@@ -123,6 +147,30 @@ class _BrandDoctorScreenState extends State<BrandDoctorScreen> {
         foregroundColor: Colors.white,
         elevation: 0,
         actions: [
+          if (_pdfStatus?.canExportPdf == true)
+            IconButton(
+              tooltip: 'Print / Export PDF',
+              onPressed: _isExportingPdf
+                  ? null
+                  : () => openPathfinderPdfActionSheet(
+                        context: context,
+                        status: _pdfStatus!,
+                        setExporting: (v) => setState(() => _isExportingPdf = v),
+                        brandId: _brandId,
+                        speciality: _selectedSpeciality,
+                        userId: widget.targetUserId,
+                      ),
+              icon: _isExportingPdf
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(Icons.picture_as_pdf_outlined),
+            ),
           Center(
             child: Container(
               margin: const EdgeInsets.only(right: 16),
@@ -153,6 +201,72 @@ class _BrandDoctorScreenState extends State<BrandDoctorScreen> {
           ? const Center(child: CircularProgressIndicator())
           : Column(
               children: [
+                if (_doctorCapRule != null && _doctorCapRule!.isNotEmpty)
+                  Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: Colors.indigo.shade50,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.indigo.shade200),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 1),
+                          child: Icon(Icons.rule_folder_outlined,
+                              size: 18, color: Colors.indigo.shade700),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _doctorCapRule!,
+                            style: GoogleFonts.poppins(
+                              fontSize: 12.5,
+                              height: 1.35,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.indigo.shade900,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (_restrictionCriteria != null)
+                  Container(
+                    width: double.infinity,
+                    margin: const EdgeInsets.fromLTRB(14, 8, 14, 0),
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: Colors.purple.shade50,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: Colors.purple.shade200),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 1),
+                          child: Icon(Icons.info_outline,
+                              size: 18, color: Colors.purple.shade700),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _restrictionCriteria!,
+                            style: GoogleFonts.poppins(
+                              fontSize: 12.5,
+                              height: 1.35,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.purple.shade900,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 if (_quota > 0)
                   Container(
                     width: double.infinity,
@@ -276,6 +390,14 @@ class _BrandDoctorScreenState extends State<BrandDoctorScreen> {
     final sp = doctor['specialty_practice_type']?.toString() ?? '';
     final area = doctor['area']?.toString() ?? '';
     final id = int.tryParse(doctor['id']?.toString() ?? '0') ?? 0;
+    final linkedBrands = (doctor['already_linked_brands'] is List)
+        ? List<String>.from(
+            (doctor['already_linked_brands'] as List).map((e) => e.toString()))
+        : <String>[];
+    final capMessage = doctor['cap_message']?.toString().trim();
+    final isMaxReached = doctor['is_max_reached'] == true || doctor['is_max_reached'] == 1;
+    final isSameFamily =
+        doctor['is_same_family_slot'] == true || doctor['is_same_family_slot'] == 1;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -301,33 +423,101 @@ class _BrandDoctorScreenState extends State<BrandDoctorScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(name,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w600, fontSize: 13)),
-                const SizedBox(height: 2),
-                Row(
+                    style: GoogleFonts.poppins(
+                        fontWeight: FontWeight.w600, fontSize: 14)),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
-                    if (sp.isNotEmpty) ...[
+                    if (sp.isNotEmpty)
                       Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 7, vertical: 2),
+                            horizontal: 8, vertical: 3),
                         decoration: BoxDecoration(
                           color: const Color(0xFFEDE7F6),
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(sp,
-                            style: const TextStyle(
-                                fontSize: 10,
-                                color: Color(0xFF4A148C),
-                                fontWeight: FontWeight.w500)),
+                            style: GoogleFonts.poppins(
+                                fontSize: 11.5,
+                                color: const Color(0xFF4A148C),
+                                fontWeight: FontWeight.w600)),
                       ),
-                      const SizedBox(width: 6),
-                    ],
                     if (area.isNotEmpty)
                       Text(area,
-                          style: TextStyle(
-                              fontSize: 11, color: Colors.grey.shade500)),
+                          style: GoogleFonts.poppins(
+                              fontSize: 12, color: Colors.grey.shade600)),
                   ],
                 ),
+                if (capMessage != null && capMessage.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 5,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: isMaxReached ? Colors.orange.shade50 : Colors.blue.shade50,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: isMaxReached ? Colors.orange.shade200 : Colors.blue.shade200,
+                          ),
+                        ),
+                        child: Text(
+                          capMessage,
+                          style: GoogleFonts.poppins(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: isMaxReached ? Colors.orange.shade900 : Colors.blue.shade900,
+                          ),
+                        ),
+                      ),
+                      if (isSameFamily)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: Colors.teal.shade50,
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: Colors.teal.shade200),
+                          ),
+                          child: Text(
+                            'Same family slot',
+                            style: GoogleFonts.poppins(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.teal.shade800,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ] else if (linkedBrands.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 5,
+                    children: linkedBrands
+                        .map((b) => Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 4),
+                              decoration: BoxDecoration(
+                                color: Colors.grey.shade100,
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(b,
+                                  style: GoogleFonts.poppins(
+                                      fontSize: 11.5,
+                                      color: Colors.grey.shade800,
+                                      fontWeight: FontWeight.w600)),
+                            ))
+                        .toList(),
+                  ),
+                ],
               ],
             ),
           ),
@@ -438,10 +628,14 @@ class _AddDoctorSheet extends StatefulWidget {
   final int brandId;
   final int? quotaRemaining;
   final Set<int> alreadyAdded;
+  final String? doctorCapRule;
+  final String? restrictionCriteria;
   const _AddDoctorSheet({
     required this.brandId,
     required this.alreadyAdded,
     required this.quotaRemaining,
+    this.doctorCapRule,
+    this.restrictionCriteria,
   });
 
   @override
@@ -454,12 +648,15 @@ class _AddDoctorSheetState extends State<_AddDoctorSheet> {
   final Set<int> _selected = {};
   bool _isLoading = true;
   bool _isSaving = false;
+  bool _availableOnly = false;
+  String? _doctorCapRule;
   final _searchCtrl = TextEditingController();
   final _scaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
 
   @override
   void initState() {
     super.initState();
+    _doctorCapRule = widget.doctorCapRule;
     _load();
     _searchCtrl.addListener(_filter);
   }
@@ -470,17 +667,38 @@ class _AddDoctorSheetState extends State<_AddDoctorSheet> {
     super.dispose();
   }
 
+  bool _isDocSelectable(Map<String, dynamic> d) {
+    final val = d['is_selectable'];
+    if (val == null) return true;
+    return val == true || val == 1 || val == 'true' || val == '1';
+  }
+
   Future<void> _load() async {
+    setState(() => _isLoading = true);
     try {
-      final docs = await ApiService().getMyDoctorList();
+      final resp = await ApiService().getMyDoctorListResponse(
+        brandId: widget.brandId,
+        availableOnly: _availableOnly,
+      );
+      final rawDocs = resp['data'];
+      final docs = (rawDocs is List)
+          ? rawDocs
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList()
+          : <Map<String, dynamic>>[];
+      final capRule = resp['doctor_cap_rule']?.toString().trim();
       if (mounted) {
         setState(() {
+          if (capRule != null && capRule.isNotEmpty) {
+            _doctorCapRule = capRule;
+          }
           _allDoctors = docs
               .where((d) =>
                   !widget.alreadyAdded
                       .contains(int.tryParse(d['id']?.toString() ?? '0') ?? 0))
               .toList();
-          _filtered = _allDoctors;
+          _applyFilterLocked();
         });
       }
     } catch (_) {
@@ -489,29 +707,23 @@ class _AddDoctorSheetState extends State<_AddDoctorSheet> {
     }
   }
 
-  void _filter() {
+  void _applyFilterLocked() {
     final q = _searchCtrl.text.toLowerCase();
-    setState(() {
-      _filtered = q.isEmpty
-          ? _allDoctors
-          : _allDoctors
-              .where((d) =>
-                  (d['doctor_name'] ?? '').toString().toLowerCase().contains(q) ||
-                  (d['specialty_practice_type'] ?? '').toString().toLowerCase().contains(q) ||
-                  (d['area'] ?? '').toString().toLowerCase().contains(q))
-              .toList();
-    });
+    _filtered = _allDoctors.where((d) {
+      if (_availableOnly && !_isDocSelectable(d)) return false;
+      if (q.isEmpty) return true;
+      return (d['doctor_name'] ?? '').toString().toLowerCase().contains(q) ||
+          (d['specialty_practice_type'] ?? '').toString().toLowerCase().contains(q) ||
+          (d['area'] ?? '').toString().toLowerCase().contains(q);
+    }).toList();
+  }
+
+  void _filter() {
+    setState(_applyFilterLocked);
   }
 
   Future<void> _save() async {
     if (_selected.isEmpty) return;
-    if (widget.quotaRemaining != null && _selected.length > widget.quotaRemaining!) {
-      _scaffoldMessengerKey.currentState?.showSnackBar(SnackBar(
-        content: Text('You can add only ${widget.quotaRemaining} more doctor(s) to this brand.'),
-        backgroundColor: Colors.orange,
-      ));
-      return;
-    }
     setState(() => _isSaving = true);
     try {
       await ApiService().addDoctorsToBrand(widget.brandId, _selected.toList());
@@ -519,8 +731,9 @@ class _AddDoctorSheetState extends State<_AddDoctorSheet> {
     } catch (e) {
       if (mounted) {
         _scaffoldMessengerKey.currentState?.showSnackBar(SnackBar(
-          content: Text(e.toString().replaceAll('Exception: ', '')),
+          content: Text(e.toString().replaceFirst('Exception: ', '')),
           backgroundColor: Colors.red,
+          duration: const Duration(seconds: 5),
         ));
       }
     } finally {
@@ -593,7 +806,7 @@ class _AddDoctorSheetState extends State<_AddDoctorSheet> {
             ),
             // Search
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
               child: TextField(
                 controller: _searchCtrl,
                 decoration: InputDecoration(
@@ -611,24 +824,152 @@ class _AddDoctorSheetState extends State<_AddDoctorSheet> {
                 ),
               ),
             ),
-            // List
+            Container(
+              color: const Color(0xFFF8F9FA),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Show Available Doctors Only',
+                      style: GoogleFonts.poppins(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.grey.shade800,
+                      ),
+                    ),
+                  ),
+                  Switch.adaptive(
+                    value: _availableOnly,
+                    activeTrackColor: const Color(0xFF4A148C),
+                    onChanged: (val) {
+                      setState(() => _availableOnly = val);
+                      _load();
+                    },
+                  ),
+                ],
+              ),
+            ),
             Expanded(
               child: _isLoading
                   ? const Center(child: CircularProgressIndicator())
-                  : _filtered.isEmpty
+                  : _filtered.isEmpty &&
+                          (_doctorCapRule == null || _doctorCapRule!.isEmpty) &&
+                          (widget.restrictionCriteria == null ||
+                              widget.restrictionCriteria!.isEmpty)
                       ? Center(
                           child: Text('No doctors available',
-                              style:
-                                  TextStyle(color: Colors.grey.shade400)))
-                      : ListView.separated(
+                              style: GoogleFonts.poppins(
+                                  fontSize: 14, color: Colors.grey.shade500)))
+                      : ListView.builder(
                           controller: scrollCtrl,
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 4),
-                          itemCount: _filtered.length,
-                          separatorBuilder: (context, index) =>
-                              const Divider(height: 1),
-                          itemBuilder: (_, i) {
-                            final doc = _filtered[i];
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                          itemCount: (_filtered.isEmpty ? 1 : _filtered.length) + 1,
+                          itemBuilder: (_, idx) {
+                            if (idx == 0) {
+                              final hasCap = _doctorCapRule != null &&
+                                  _doctorCapRule!.isNotEmpty;
+                              final hasRestr = widget.restrictionCriteria != null &&
+                                  widget.restrictionCriteria!.isNotEmpty;
+                              if (!hasCap && !hasRestr) {
+                                return const SizedBox.shrink();
+                              }
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 10),
+                                child: Column(
+                                  children: [
+                                    if (hasCap)
+                                      Container(
+                                        width: double.infinity,
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 12, vertical: 9),
+                                        decoration: BoxDecoration(
+                                          color: Colors.indigo.shade50,
+                                          borderRadius: BorderRadius.circular(10),
+                                          border: Border.all(
+                                              color: Colors.indigo.shade200),
+                                        ),
+                                        child: Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Padding(
+                                              padding: const EdgeInsets.only(top: 1),
+                                              child: Icon(Icons.rule_folder_outlined,
+                                                  size: 18,
+                                                  color: Colors.indigo.shade700),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Expanded(
+                                              child: Text(
+                                                _doctorCapRule!,
+                                                style: GoogleFonts.poppins(
+                                                  fontSize: 12.5,
+                                                  height: 1.35,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: Colors.indigo.shade900,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    if (hasCap && hasRestr)
+                                      const SizedBox(height: 8),
+                                    if (hasRestr)
+                                      Container(
+                                        width: double.infinity,
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 12, vertical: 9),
+                                        decoration: BoxDecoration(
+                                          color: Colors.purple.shade50,
+                                          borderRadius: BorderRadius.circular(10),
+                                          border: Border.all(
+                                              color: Colors.purple.shade200),
+                                        ),
+                                        child: Row(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Padding(
+                                              padding: const EdgeInsets.only(top: 1),
+                                              child: Icon(Icons.info_outline,
+                                                  size: 18,
+                                                  color: Colors.purple.shade700),
+                                            ),
+                                            const SizedBox(width: 8),
+                                            Expanded(
+                                              child: Text(
+                                                widget.restrictionCriteria!,
+                                                style: GoogleFonts.poppins(
+                                                  fontSize: 12.5,
+                                                  height: 1.35,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: Colors.purple.shade900,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              );
+                            }
+
+                            if (_filtered.isEmpty) {
+                              return Padding(
+                                padding: const EdgeInsets.symmetric(vertical: 48),
+                                child: Center(
+                                  child: Text('No doctors available',
+                                      style: GoogleFonts.poppins(
+                                          fontSize: 14,
+                                          color: Colors.grey.shade500)),
+                                ),
+                              );
+                            }
+
+                            final doc = _filtered[idx - 1];
                             final id = int.tryParse(
                                     doc['id']?.toString() ?? '0') ??
                                 0;
@@ -640,39 +981,199 @@ class _AddDoctorSheetState extends State<_AddDoctorSheet> {
                                     '';
                             final area = doc['area']?.toString() ?? '';
                             final sel = _selected.contains(id);
+                            final isSelectable = _isDocSelectable(doc);
+                            final isMaxReached = doc['is_max_reached'] == true ||
+                                doc['is_max_reached'] == 1;
+                            final isSameFamily =
+                                doc['is_same_family_slot'] == true ||
+                                    doc['is_same_family_slot'] == 1;
+                            final capMessage =
+                                doc['cap_message']?.toString().trim();
+                            final linkedBrands =
+                                (doc['already_linked_brands'] is List)
+                                    ? List<String>.from(
+                                        (doc['already_linked_brands'] as List)
+                                            .map((e) => e.toString()))
+                                    : <String>[];
 
-                            return CheckboxListTile(
-                              value: sel,
-                              activeColor: const Color(0xFF4A148C),
-                              onChanged: (v) {
-                                // Prevent selecting more doctors than the remaining brand quota.
-                                if (v == true &&
-                                    widget.quotaRemaining != null &&
-                                    _selected.length >= widget.quotaRemaining!) {
-                                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                                    content: Text('Brand quota allows only ${widget.quotaRemaining} more doctor(s).'),
-                                    backgroundColor: Colors.orange,
-                                  ));
-                                  return;
-                                }
-                                setState(() {
-                                  if (v == true) {
-                                    _selected.add(id);
-                                  } else {
-                                    _selected.remove(id);
-                                  }
-                                });
-                              },
-                              title: Text(name,
-                                  style: const TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w500)),
-                              subtitle: Text('$sp${area.isNotEmpty ? ' • $area' : ''}',
-                                  style: TextStyle(
-                                      fontSize: 11,
-                                      color: Colors.grey.shade500)),
-                              contentPadding: EdgeInsets.zero,
-                              dense: true,
+                            final capBadgeBg = isMaxReached && !isSelectable
+                                ? Colors.red.shade50
+                                : Colors.green.shade50;
+                            final capBadgeBorder = isMaxReached && !isSelectable
+                                ? Colors.red.shade200
+                                : Colors.green.shade200;
+                            final capBadgeFg = isMaxReached && !isSelectable
+                                ? Colors.red.shade800
+                                : Colors.green.shade800;
+
+                            return Column(
+                              children: [
+                                InkWell(
+                                  onTap: isSelectable
+                                      ? () {
+                                          setState(() {
+                                            if (sel) {
+                                              _selected.remove(id);
+                                            } else {
+                                              _selected.add(id);
+                                            }
+                                          });
+                                        }
+                                      : null,
+                                  child: Padding(
+                                    padding:
+                                        const EdgeInsets.symmetric(vertical: 10),
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                name,
+                                                style: GoogleFonts.poppins(
+                                                  fontSize: 14,
+                                                  fontWeight: FontWeight.w600,
+                                                  color: isSelectable
+                                                      ? Colors.black87
+                                                      : Colors.grey.shade500,
+                                                ),
+                                              ),
+                                              if (sp.isNotEmpty ||
+                                                  area.isNotEmpty) ...[
+                                                const SizedBox(height: 2),
+                                                Text(
+                                                  '$sp${sp.isNotEmpty && area.isNotEmpty ? ' · ' : ''}$area',
+                                                  style: GoogleFonts.poppins(
+                                                    fontSize: 12.5,
+                                                    color: Colors.grey.shade600,
+                                                  ),
+                                                ),
+                                              ],
+                                              if ((capMessage != null &&
+                                                      capMessage.isNotEmpty) ||
+                                                  linkedBrands.isNotEmpty ||
+                                                  isSameFamily) ...[
+                                                const SizedBox(height: 6),
+                                                Wrap(
+                                                  spacing: 6,
+                                                  runSpacing: 5,
+                                                  children: [
+                                                    if (capMessage != null &&
+                                                        capMessage.isNotEmpty)
+                                                      Container(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .symmetric(
+                                                                horizontal: 8,
+                                                                vertical: 4),
+                                                        decoration: BoxDecoration(
+                                                          color: capBadgeBg,
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(6),
+                                                          border: Border.all(
+                                                              color:
+                                                                  capBadgeBorder),
+                                                        ),
+                                                        child: Text(
+                                                          capMessage,
+                                                          style:
+                                                              GoogleFonts.poppins(
+                                                            fontSize: 11.5,
+                                                            fontWeight:
+                                                                FontWeight.w600,
+                                                            color: capBadgeFg,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    if (isSameFamily)
+                                                      Container(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .symmetric(
+                                                                horizontal: 8,
+                                                                vertical: 4),
+                                                        decoration: BoxDecoration(
+                                                          color: Colors
+                                                              .teal.shade50,
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(6),
+                                                          border: Border.all(
+                                                              color: Colors.teal
+                                                                  .shade200),
+                                                        ),
+                                                        child: Text(
+                                                          'Same family slot',
+                                                          style:
+                                                              GoogleFonts.poppins(
+                                                            fontSize: 11.5,
+                                                            fontWeight:
+                                                                FontWeight.w600,
+                                                            color: Colors
+                                                                .teal.shade800,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ...linkedBrands.map(
+                                                      (b) => Container(
+                                                        padding:
+                                                            const EdgeInsets
+                                                                .symmetric(
+                                                                horizontal: 8,
+                                                                vertical: 4),
+                                                        decoration: BoxDecoration(
+                                                          color: const Color(
+                                                              0xFFEDE7F6),
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(6),
+                                                        ),
+                                                        child: Text(
+                                                          b,
+                                                          style:
+                                                              GoogleFonts.poppins(
+                                                            fontSize: 11.5,
+                                                            fontWeight:
+                                                                FontWeight.w600,
+                                                            color: const Color(
+                                                                0xFF4A148C),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Checkbox(
+                                          value: sel,
+                                          activeColor: const Color(0xFF4A148C),
+                                          onChanged: isSelectable
+                                              ? (v) {
+                                                  setState(() {
+                                                    if (v == true) {
+                                                      _selected.add(id);
+                                                    } else {
+                                                      _selected.remove(id);
+                                                    }
+                                                  });
+                                                }
+                                              : null,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                const Divider(height: 1),
+                              ],
                             );
                           },
                         ),

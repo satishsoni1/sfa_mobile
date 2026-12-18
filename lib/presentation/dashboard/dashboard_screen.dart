@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -2027,12 +2027,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
             Colors.pink,
             () => _navigateTo(const DoctorBrandScreen()),
           ),
-          // _MenuAction(
-          //   Icons.format_list_numbered_rounded,
-          //   "Dr Brand Prioritisation",
-          //   Colors.deepPurple,
-          //   () => _navigateTo(const DoctorBrandPriorityScreen()),
-          // ),
+          _MenuAction(
+            Icons.format_list_numbered_rounded,
+            "Dr Brand Prioritisation",
+            Colors.deepPurple,
+            () => _navigateTo(const DoctorBrandPriorityScreen()),
+          ),
           _MenuAction(
             Icons.medical_information_outlined,
             "Zorberry Tab Daily Rxn List",

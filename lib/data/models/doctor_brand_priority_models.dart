@@ -53,6 +53,29 @@ int? _parseInt(dynamic raw) {
   return int.tryParse(raw.toString().trim());
 }
 
+num? _parseNum(dynamic raw) {
+  if (raw == null) return null;
+  if (raw is num) return raw;
+  return num.tryParse(raw.toString().trim());
+}
+
+bool _parseBool(dynamic raw, {bool fallback = false}) {
+  if (raw == null) return fallback;
+  if (raw is bool) return raw;
+  if (raw is num) return raw != 0;
+  final s = raw.toString().trim().toLowerCase();
+  if (s == 'true' || s == '1' || s == 'yes') return true;
+  if (s == 'false' || s == '0' || s == 'no') return false;
+  return fallback;
+}
+
+String? _parseNullableString(dynamic raw) {
+  if (raw == null) return null;
+  final s = raw.toString().trim();
+  if (s.isEmpty || s.toLowerCase() == 'null') return null;
+  return s;
+}
+
 List<int> _parseIntList(dynamic raw) {
   if (raw == null) return [];
   if (raw is List) {
@@ -74,6 +97,13 @@ class BrandPriorityBrand {
   final String? composition;
   final List<String> skus;
   final List<int> gstBrandProductIds;
+  final bool isPathfinder;
+  final bool isCampaign;
+  final String? campaignName;
+  final num? valuePotential;
+  final bool isNonPathfinderCcd;
+  final String? recommendedSlot;
+  final int? pathfinderDoctorCount;
 
   BrandPriorityBrand({
     required this.brandCluster,
@@ -84,6 +114,13 @@ class BrandPriorityBrand {
     this.composition,
     this.skus = const [],
     this.gstBrandProductIds = const [],
+    this.isPathfinder = false,
+    this.isCampaign = false,
+    this.campaignName,
+    this.valuePotential,
+    this.isNonPathfinderCcd = false,
+    this.recommendedSlot,
+    this.pathfinderDoctorCount,
   });
 
   factory BrandPriorityBrand.fromJson(Map<String, dynamic> json) {
@@ -93,9 +130,16 @@ class BrandPriorityBrand {
       gstBrandProductId: _parseInt(json['gst_brand_product_id']),
       brandPathfinderId: _parseInt(json['brand_pathfinder_id']),
       preferredSpecialities: _parseStringList(json['preferred_specialities']),
-      composition: json['composition']?.toString(),
+      composition: _parseNullableString(json['composition']),
       skus: _parseStringList(json['skus']),
       gstBrandProductIds: _parseIntList(json['gst_brand_product_ids']),
+      isPathfinder: _parseBool(json['is_pathfinder']),
+      isCampaign: _parseBool(json['is_campaign']),
+      campaignName: _parseNullableString(json['campaign_name']),
+      valuePotential: _parseNum(json['value_potential']),
+      isNonPathfinderCcd: _parseBool(json['is_non_pathfinder_ccd']),
+      recommendedSlot: _parseNullableString(json['recommended_slot']),
+      pathfinderDoctorCount: _parseInt(json['pathfinder_doctor_count']),
     );
   }
 }
@@ -104,18 +148,39 @@ class DoctorPriorityItem {
   int priorityRank;
   String brandCluster;
   String? brandName;
+  String? priorityLabel;
+  bool isPathfinder;
+  bool isCampaign;
+  String? slotType;
+  bool isNonPathfinderCcd;
+  bool? campaignDayPromoted;
 
   DoctorPriorityItem({
     required this.priorityRank,
     required this.brandCluster,
     this.brandName,
+    this.priorityLabel,
+    this.isPathfinder = false,
+    this.isCampaign = false,
+    this.slotType,
+    this.isNonPathfinderCcd = false,
+    this.campaignDayPromoted,
   });
 
   factory DoctorPriorityItem.fromJson(Map<String, dynamic> json) {
     return DoctorPriorityItem(
       priorityRank: _parseInt(json['priority_rank']) ?? 1,
       brandCluster: (json['brand_cluster'] ?? json['brand_name'] ?? '').toString(),
-      brandName: json['brand_name']?.toString(),
+      brandName: _parseNullableString(json['brand_name']),
+      priorityLabel: _parseNullableString(json['priority_label']),
+      isPathfinder: _parseBool(json['is_pathfinder']),
+      isCampaign: _parseBool(json['is_campaign']),
+      slotType: _parseNullableString(json['slot_type']),
+      isNonPathfinderCcd: _parseBool(json['is_non_pathfinder_ccd']),
+      campaignDayPromoted: json.containsKey('campaign_day_promoted') &&
+              json['campaign_day_promoted'] != null
+          ? _parseBool(json['campaign_day_promoted'])
+          : null,
     );
   }
 
@@ -127,6 +192,111 @@ class DoctorPriorityItem {
   }
 }
 
+class DayComboOption {
+  final String label;
+  final List<String> days;
+
+  DayComboOption({
+    required this.label,
+    required this.days,
+  });
+
+  factory DayComboOption.fromJson(Map<String, dynamic> json) {
+    return DayComboOption(
+      label: (json['label'] ?? '').toString().trim(),
+      days: _parseStringList(json['days']),
+    );
+  }
+}
+
+class TimeSlotOption {
+  final String value;
+  final String short;
+  final String compact;
+  final String label;
+
+  TimeSlotOption({
+    required this.value,
+    required this.short,
+    required this.compact,
+    required this.label,
+  });
+
+  factory TimeSlotOption.fromJson(Map<String, dynamic> json) {
+    final val = (json['value'] ?? json['label'] ?? '').toString().trim();
+    final lbl = (json['label'] ?? val).toString().trim();
+    final sh = (json['short'] ?? lbl).toString().trim();
+    final cmp = (json['compact'] ?? sh).toString().trim();
+    return TimeSlotOption(
+      value: val,
+      short: sh,
+      compact: cmp,
+      label: lbl,
+    );
+  }
+
+  bool matches(String raw) {
+    final q = raw.trim().toLowerCase();
+    if (q.isEmpty) return false;
+    return value.trim().toLowerCase() == q ||
+        short.trim().toLowerCase() == q ||
+        compact.trim().toLowerCase() == q ||
+        label.trim().toLowerCase() == q;
+  }
+}
+
+class ScheduleOptions {
+  final List<String> days;
+  final List<DayComboOption> dayCombos;
+  final List<TimeSlotOption> timeSlots;
+  final bool allowDayWiseSlots;
+
+  ScheduleOptions({
+    required this.days,
+    this.dayCombos = const [],
+    this.timeSlots = const [],
+    this.allowDayWiseSlots = false,
+  });
+
+  factory ScheduleOptions.fromJson(Map<String, dynamic> json) {
+    final rawCombos = json['day_combos'];
+    final combos = <DayComboOption>[];
+    if (rawCombos is List) {
+      for (final item in rawCombos) {
+        if (item is Map) {
+          final parsed = DayComboOption.fromJson(Map<String, dynamic>.from(item));
+          if (parsed.days.isNotEmpty) combos.add(parsed);
+        }
+      }
+    }
+
+    final rawSlots = json['time_slots'];
+    final slots = <TimeSlotOption>[];
+    if (rawSlots is List) {
+      for (final item in rawSlots) {
+        if (item is Map) {
+          final parsed = TimeSlotOption.fromJson(Map<String, dynamic>.from(item));
+          if (parsed.value.isNotEmpty) slots.add(parsed);
+        }
+      }
+    }
+
+    return ScheduleOptions(
+      days: _parseStringList(json['days']),
+      dayCombos: combos,
+      timeSlots: slots,
+      allowDayWiseSlots: _parseBool(json['allow_day_wise_slots']),
+    );
+  }
+
+  TimeSlotOption? findMatchingSlot(String raw) {
+    for (final slot in timeSlots) {
+      if (slot.matches(raw)) return slot;
+    }
+    return null;
+  }
+}
+
 class MclDoctorPriority {
   final int doctorId;
   final String doctorName;
@@ -135,12 +305,20 @@ class MclDoctorPriority {
   final String? visitCategory;
   final String? routeName;
   final String? mobile;
+  final String? preferredCallDays;
+  final String? preferredCallTime;
   final int pathfinderBrandCount;
+  final int? pathfinderMaxLimit;
   final List<String> pathfinderBrands;
   final List<DoctorPriorityItem> priorities;
+  final List<DoctorPriorityItem> corePriorities;
+  final List<DoctorPriorityItem> postCoreCcdBrands;
+  final List<DoctorPriorityItem> effectivePriorities;
+  final int? corePrioritySlots;
   final int priorityCount;
   final String? approvalStatus;
   final String? rejectionReason;
+  final ScheduleOptions? scheduleOptions;
 
   MclDoctorPriority({
     required this.doctorId,
@@ -150,12 +328,20 @@ class MclDoctorPriority {
     this.visitCategory,
     this.routeName,
     this.mobile,
+    this.preferredCallDays,
+    this.preferredCallTime,
     this.pathfinderBrandCount = 0,
+    this.pathfinderMaxLimit,
     this.pathfinderBrands = const [],
     this.priorities = const [],
+    this.corePriorities = const [],
+    this.postCoreCcdBrands = const [],
+    this.effectivePriorities = const [],
+    this.corePrioritySlots,
     this.priorityCount = 0,
     this.approvalStatus,
     this.rejectionReason,
+    this.scheduleOptions,
   });
 
   String get cleanNameWithoutPrefix => stripDoctorPrefix(doctorName);
@@ -166,37 +352,62 @@ class MclDoctorPriority {
   bool get isPending => approvalStatus?.toLowerCase() == 'pending';
   bool get isRejected => approvalStatus?.toLowerCase() == 'rejected';
 
-  factory MclDoctorPriority.fromJson(Map<String, dynamic> json) {
-    final rawPriorities = json['priorities'];
+  static List<DoctorPriorityItem> _parsePriorityList(dynamic rawPriorities) {
     final parsedPriorities = <DoctorPriorityItem>[];
     if (rawPriorities is List) {
       for (int i = 0; i < rawPriorities.length; i++) {
         final p = rawPriorities[i];
         if (p is Map) {
-          parsedPriorities.add(DoctorPriorityItem.fromJson(Map<String, dynamic>.from(p)));
+          parsedPriorities.add(
+            DoctorPriorityItem.fromJson(Map<String, dynamic>.from(p)),
+          );
         } else if (p is String && p.trim().isNotEmpty) {
-          parsedPriorities.add(DoctorPriorityItem(
-            priorityRank: i + 1,
-            brandCluster: p.trim(),
-          ));
+          parsedPriorities.add(
+            DoctorPriorityItem(
+              priorityRank: i + 1,
+              brandCluster: p.trim(),
+            ),
+          );
         }
       }
     }
+    return parsedPriorities;
+  }
+
+  factory MclDoctorPriority.fromJson(Map<String, dynamic> json) {
+    final parsedPriorities = _parsePriorityList(json['priorities']);
+    final parsedCore = _parsePriorityList(json['core_priorities']);
+    final parsedPostCoreCcd = _parsePriorityList(json['post_core_ccd_brands']);
+    final parsedEffective = _parsePriorityList(json['effective_priorities']);
 
     return MclDoctorPriority(
       doctorId: _parseInt(json['doctor_id']) ?? 0,
       doctorName: (json['doctor_name'] ?? '').toString(),
       speciality: (json['speciality'] ?? '').toString(),
-      qualification: json['qualification']?.toString(),
-      visitCategory: json['visit_category']?.toString(),
-      routeName: json['route_name']?.toString(),
-      mobile: json['mobile']?.toString(),
+      qualification: _parseNullableString(json['qualification']),
+      visitCategory: _parseNullableString(json['visit_category']),
+      routeName: _parseNullableString(json['route_name']),
+      mobile: _parseNullableString(json['mobile']),
+      preferredCallDays: _parseNullableString(json['preferred_call_days']),
+      preferredCallTime: _parseNullableString(json['preferred_call_time']),
       pathfinderBrandCount: _parseInt(json['pathfinder_brand_count']) ?? 0,
+      pathfinderMaxLimit: _parseInt(json['pathfinder_max_limit']),
       pathfinderBrands: _parseStringList(json['pathfinder_brands']),
       priorities: parsedPriorities,
+      corePriorities: parsedCore,
+      postCoreCcdBrands: parsedPostCoreCcd,
+      effectivePriorities: parsedEffective,
+      corePrioritySlots: _parseInt(json['core_priority_slots']),
       priorityCount: _parseInt(json['priority_count']) ?? parsedPriorities.length,
-      approvalStatus: json['approval_status']?.toString(),
-      rejectionReason: null,
+      approvalStatus: _parseNullableString(json['approval_status']),
+      rejectionReason: _parseNullableString(
+        json['rejection_reason'] ?? json['reject_reason'],
+      ),
+      scheduleOptions: json['schedule_options'] is Map
+          ? ScheduleOptions.fromJson(
+              Map<String, dynamic>.from(json['schedule_options'] as Map),
+            )
+          : null,
     );
   }
 }
@@ -209,7 +420,7 @@ class PrioritySummary {
   final int rejectedDoctors;
   final int draftDoctors;
   final int unmappedDoctors;
-  final int minRequiredBrands;
+  final int? minRequiredBrands;
   final String? approvalStatus;
   final String? rejectionReason;
   final String? submittedAt;
@@ -223,7 +434,7 @@ class PrioritySummary {
     this.rejectedDoctors = 0,
     this.draftDoctors = 0,
     this.unmappedDoctors = 0,
-    this.minRequiredBrands = 8,
+    this.minRequiredBrands,
     this.approvalStatus,
     this.rejectionReason,
     this.submittedAt,
@@ -256,7 +467,7 @@ class PrioritySummary {
       rejectedDoctors: _parseInt(json['rejected_doctors']) ?? 0,
       draftDoctors: _parseInt(json['draft_doctors']) ?? 0,
       unmappedDoctors: _parseInt(json['unmapped_doctors']) ?? 0,
-      minRequiredBrands: _parseInt(json['min_required_brands']) ?? 8,
+      minRequiredBrands: _parseInt(json['min_required_brands']),
       approvalStatus: normalizedStatus,
       rejectionReason: parsedReason,
       submittedAt: json['submitted_at']?.toString(),
@@ -287,6 +498,46 @@ class PriorityEmployeeInfo {
       positionCode: (json['position_code'] ?? '').toString(),
       headQtr: (json['head_qtr'] ?? '').toString(),
       division: (json['division'] ?? '').toString(),
+    );
+  }
+}
+
+class PathfinderPdfStatus {
+  final bool isPathfinderApproved;
+  final bool canExportPdf;
+  final String listStatusLabel;
+  final int mappedDoctorsCount;
+  final int mappedBrandsCount;
+  final int totalMappingsCount;
+  final String? approvedAt;
+  final String? pathfinderPdfUrl;
+
+  const PathfinderPdfStatus({
+    required this.isPathfinderApproved,
+    required this.canExportPdf,
+    required this.listStatusLabel,
+    required this.mappedDoctorsCount,
+    required this.mappedBrandsCount,
+    required this.totalMappingsCount,
+    this.approvedAt,
+    this.pathfinderPdfUrl,
+  });
+
+  factory PathfinderPdfStatus.fromJson(Map<String, dynamic> json) {
+    final rawData = json['data'];
+    final data = rawData is Map
+        ? Map<String, dynamic>.from(rawData)
+        : json;
+
+    return PathfinderPdfStatus(
+      isPathfinderApproved: _parseBool(data['is_pathfinder_approved']),
+      canExportPdf: _parseBool(data['can_export_pdf']),
+      listStatusLabel: (data['list_status_label'] ?? '').toString().trim(),
+      mappedDoctorsCount: _parseInt(data['mapped_doctors_count']) ?? 0,
+      mappedBrandsCount: _parseInt(data['mapped_brands_count']) ?? 0,
+      totalMappingsCount: _parseInt(data['total_mappings_count']) ?? 0,
+      approvedAt: _parseNullableString(data['approved_at']),
+      pathfinderPdfUrl: _parseNullableString(data['pathfinder_pdf_url']),
     );
   }
 }

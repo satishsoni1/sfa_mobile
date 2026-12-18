@@ -38,7 +38,8 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
   bool _isRefreshingMy = false;
   String? _myError;
   List<BrandPriorityBrand> _myBrands = [];
-  int _myMinRequiredBrands = 8;
+  int? _myMinRequiredBrands;
+  ScheduleOptions? _myScheduleOptions;
   List<MclDoctorPriority> _myDoctors = [];
   PrioritySummary? _mySummary;
   PriorityEmployeeInfo? _myEmployee;
@@ -52,7 +53,8 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
   bool _isRefreshingTeam = false;
   String? _teamError;
   List<BrandPriorityBrand> _teamBrands = [];
-  int _teamMinRequiredBrands = 8;
+  int? _teamMinRequiredBrands;
+  ScheduleOptions? _teamScheduleOptions;
   List<MclDoctorPriority> _teamDoctors = [];
   PrioritySummary? _teamSummary;
   PriorityEmployeeInfo? _teamEmployee;
@@ -176,16 +178,21 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
       final summary = docData['summary'] is Map
           ? PrioritySummary.fromJson(Map<String, dynamic>.from(docData['summary'] as Map))
           : null;
-      final minBrands = parsedBrandMin ?? summary?.minRequiredBrands ?? 8;
+      final minBrands = parsedBrandMin ?? summary?.minRequiredBrands;
 
       final emp = docData['employee'] is Map
           ? PriorityEmployeeInfo.fromJson(Map<String, dynamic>.from(docData['employee'] as Map))
+          : null;
+      final rawSched = docData['schedule_options'] ?? docRes['schedule_options'];
+      final parsedSched = rawSched is Map
+          ? ScheduleOptions.fromJson(Map<String, dynamic>.from(rawSched))
           : null;
 
       if (mounted) {
         setState(() {
           _myBrands = brandsList;
           _myMinRequiredBrands = minBrands;
+          if (parsedSched != null) _myScheduleOptions = parsedSched;
           _myDoctors = doctorsList;
           _mySummary = summary;
           _myEmployee = emp;
@@ -244,16 +251,21 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
       final summary = docData['summary'] is Map
           ? PrioritySummary.fromJson(Map<String, dynamic>.from(docData['summary'] as Map))
           : null;
-      final minBrands = parsedBrandMin ?? summary?.minRequiredBrands ?? 8;
+      final minBrands = parsedBrandMin ?? summary?.minRequiredBrands;
 
       final emp = docData['employee'] is Map
           ? PriorityEmployeeInfo.fromJson(Map<String, dynamic>.from(docData['employee'] as Map))
+          : null;
+      final rawSched = docData['schedule_options'] ?? docRes['schedule_options'];
+      final parsedSched = rawSched is Map
+          ? ScheduleOptions.fromJson(Map<String, dynamic>.from(rawSched))
           : null;
 
       if (mounted) {
         setState(() {
           _teamBrands = brandsList;
           _teamMinRequiredBrands = minBrands;
+          if (parsedSched != null) _teamScheduleOptions = parsedSched;
           _teamDoctors = doctorsList;
           _teamSummary = summary;
           _teamEmployee = emp;
@@ -402,10 +414,11 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Failed to submit: ${e.toString().replaceAll("Exception:", "").trim()}',
+              e.toString().replaceFirst('Exception:', '').trim(),
               style: GoogleFonts.poppins(),
             ),
             backgroundColor: Colors.red,
+            duration: const Duration(seconds: 5),
           ),
         );
       }
@@ -473,10 +486,11 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Failed to approve: ${e.toString().replaceAll("Exception:", "").trim()}',
+              e.toString().replaceFirst('Exception:', '').trim(),
               style: GoogleFonts.poppins(),
             ),
             backgroundColor: Colors.red,
+            duration: const Duration(seconds: 5),
           ),
         );
       }
@@ -598,10 +612,85 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Failed to reject: ${e.toString().replaceAll("Exception:", "").trim()}',
+              e.toString().replaceFirst('Exception:', '').trim(),
               style: GoogleFonts.poppins(),
             ),
             backgroundColor: Colors.red,
+            duration: const Duration(seconds: 5),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
+    }
+  }
+
+  Future<void> _unlockSubordinatePriorities() async {
+    if (_selectedSubId == null) return;
+    final subName = _selectedSubordinate?['name'] ??
+        _selectedSubordinate?['full_name'] ??
+        'this employee';
+
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Row(
+          children: [
+            Icon(Icons.lock_open_rounded, color: _purple),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text('Unlock Priorities',
+                  style: GoogleFonts.poppins(fontWeight: FontWeight.w600, fontSize: 16)),
+            ),
+          ],
+        ),
+        content: Text(
+          'Unlock approved doctor brand priorities for $subName so they can edit and resubmit?',
+          style: GoogleFonts.poppins(fontSize: 13, height: 1.5),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text('Cancel', style: GoogleFonts.poppins(color: Colors.grey.shade700)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: _purple,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            ),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text('Unlock',
+                style: GoogleFonts.poppins(color: Colors.white, fontWeight: FontWeight.w600)),
+          ),
+        ],
+      ),
+    );
+
+    if (confirm != true) return;
+
+    setState(() => _isSubmitting = true);
+    try {
+      final res = await ApiService().unlockDoctorBrandPriority(_selectedSubId!);
+      final msg = res['message']?.toString() ?? 'Doctor brand priorities unlocked.';
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+              content: Text(msg, style: GoogleFonts.poppins()),
+              backgroundColor: Colors.green),
+        );
+        _loadTeamData(_selectedSubId!);
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              e.toString().replaceFirst('Exception:', '').trim(),
+              style: GoogleFonts.poppins(),
+            ),
+            backgroundColor: Colors.red,
+            duration: const Duration(seconds: 5),
           ),
         );
       }
@@ -970,6 +1059,34 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
                 ),
               ),
             ],
+          ),
+        );
+      }
+      if (teamStatus == 'approved') {
+        return _BottomActionBar(
+          child: SizedBox(
+            width: double.infinity,
+            height: 48,
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: _purple,
+                side: const BorderSide(color: _purple, width: 1.4),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              ),
+              onPressed: _isSubmitting ? null : _unlockSubordinatePriorities,
+              icon: _isSubmitting
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.lock_open_rounded, size: 18),
+              label: Text(
+                'Unlock for Editing',
+                style: GoogleFonts.poppins(
+                    fontWeight: FontWeight.w600, fontSize: 13.5),
+              ),
+            ),
           ),
         );
       }
@@ -1396,7 +1513,7 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
     Key? cardKey,
     required MclDoctorPriority doctor,
     required List<BrandPriorityBrand> availableBrands,
-    required int minRequiredBrands,
+    required int? minRequiredBrands,
     required bool isTeam,
     bool isRecentlySaved = false,
   }) {
@@ -1455,6 +1572,8 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
                   doctor: doctor,
                   availableBrands: availableBrands,
                   minRequiredBrands: minRequiredBrands,
+                  scheduleOptions: (isTeam ? _teamScheduleOptions : _myScheduleOptions) ??
+                      doctor.scheduleOptions,
                   isReadOnly: !isEditable,
                 ),
               ),
@@ -1602,6 +1721,42 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
                               ],
                             ),
                           ],
+                          if ((doctor.preferredCallDays != null &&
+                                  doctor.preferredCallDays!.trim().isNotEmpty) ||
+                              (doctor.preferredCallTime != null &&
+                                  doctor.preferredCallTime!.trim().isNotEmpty)) ...[
+                            const SizedBox(height: 5),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 1),
+                                  child: Icon(Icons.schedule_rounded,
+                                      size: 15, color: _purple),
+                                ),
+                                const SizedBox(width: 5),
+                                Expanded(
+                                  child: Text(
+                                    [
+                                      if (doctor.preferredCallDays != null &&
+                                          doctor.preferredCallDays!.trim().isNotEmpty)
+                                        doctor.preferredCallDays!.trim(),
+                                      if (doctor.preferredCallTime != null &&
+                                          doctor.preferredCallTime!.trim().isNotEmpty)
+                                        doctor.preferredCallTime!.trim(),
+                                    ].join(' · '),
+                                    style: GoogleFonts.poppins(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: _purple,
+                                    ),
+                                    overflow: TextOverflow.ellipsis,
+                                    maxLines: 3,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -1678,31 +1833,58 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
                     child: Row(
                       children: [
                         ...doctor.priorities.take(6).map((p) {
-                          final isPf = doctor.pathfinderBrands.any((pf) =>
-                              pf.trim().toLowerCase() ==
-                              p.brandCluster.trim().toLowerCase());
+                          final isPf = p.isPathfinder ||
+                              doctor.pathfinderBrands.any((pf) =>
+                                  pf.trim().toLowerCase() ==
+                                  p.brandCluster.trim().toLowerCase());
+                          final isCamp = p.isCampaign;
+                          final isCcd = p.isNonPathfinderCcd;
+                          final bg = isCamp
+                              ? Colors.indigo.shade50
+                              : isPf
+                                  ? Colors.orange.shade50
+                                  : isCcd
+                                      ? Colors.teal.shade50
+                                      : const Color(0xFFEDE7F6);
+                          final borderCol = isCamp
+                              ? Colors.indigo.shade200
+                              : isPf
+                                  ? Colors.orange.shade200
+                                  : isCcd
+                                      ? Colors.teal.shade200
+                                      : const Color(0xFFCE93D8);
+                          final fg = isCamp
+                              ? Colors.indigo.shade800
+                              : isPf
+                                  ? Colors.deepOrange
+                                  : isCcd
+                                      ? Colors.teal.shade800
+                                      : _purple;
+                          final tag = [
+                            if (isCamp) 'Campaign',
+                            if (isPf) 'PF',
+                            if (isCcd) 'CCD',
+                          ].join(' · ');
                           return Container(
                             margin: const EdgeInsets.only(right: 6),
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 3.5),
+                                horizontal: 10, vertical: 5),
                             decoration: BoxDecoration(
-                              color: isPf
-                                  ? Colors.orange.shade50
-                                  : const Color(0xFFEDE7F6),
+                              color: bg,
                               borderRadius: BorderRadius.circular(6),
                               border: Border.all(
-                                color: isPf
-                                    ? Colors.orange.shade200
-                                    : const Color(0xFFCE93D8),
-                                width: 0.8,
+                                color: borderCol,
+                                width: 0.9,
                               ),
                             ),
                             child: Text(
-                              'P${p.priorityRank}: ${p.brandCluster}',
+                              tag.isNotEmpty
+                                  ? 'P${p.priorityRank}: ${p.brandCluster} ($tag)'
+                                  : 'P${p.priorityRank}: ${p.brandCluster}',
                               style: GoogleFonts.poppins(
-                                fontSize: 10.5,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w600,
-                                color: isPf ? Colors.deepOrange : _purple,
+                                color: fg,
                               ),
                             ),
                           );
@@ -1710,7 +1892,7 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
                         if (doctor.priorities.length > 6)
                           Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 3.5),
+                                horizontal: 10, vertical: 5),
                             decoration: BoxDecoration(
                               color: Colors.grey.shade100,
                               borderRadius: BorderRadius.circular(6),
@@ -1718,9 +1900,9 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
                             child: Text(
                               '+${doctor.priorities.length - 6} more',
                               style: GoogleFonts.poppins(
-                                fontSize: 10.5,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w500,
-                                color: Colors.grey.shade600,
+                                color: Colors.grey.shade700,
                               ),
                             ),
                           ),
@@ -1731,7 +1913,7 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
                   Container(
                     width: double.infinity,
                     padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                     decoration: BoxDecoration(
                       color: const Color(0xFFF8FAFC),
                       borderRadius: BorderRadius.circular(7),
@@ -1739,14 +1921,16 @@ class _DoctorBrandPriorityScreenState extends State<DoctorBrandPriorityScreen>
                     child: Row(
                       children: [
                         Icon(Icons.info_outline_rounded,
-                            size: 14, color: Colors.grey.shade500),
+                            size: 16, color: Colors.grey.shade600),
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
-                            'Not prioritised yet · Min. $minRequiredBrands brands required',
+                            minRequiredBrands != null && minRequiredBrands > 0
+                                ? 'Not prioritised yet · Min. $minRequiredBrands brands required'
+                                : 'Not prioritised yet',
                             style: GoogleFonts.poppins(
-                              fontSize: 11,
-                              color: Colors.grey.shade600,
+                              fontSize: 12,
+                              color: Colors.grey.shade700,
                             ),
                           ),
                         ),
